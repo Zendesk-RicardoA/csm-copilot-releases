@@ -12,13 +12,15 @@ Open the [ISMA setup page](https://zendesk-ricardoa.github.io/csm-copilot-releas
 
 Codex downloads the plugin and its matching setup. Follow the approval prompts. If Codex cannot reach GitHub, approve the one-time network request if Codex shows it.
 
-If Snowflake software is missing or incompatible, approve the Python and Snowflake CLI installation when asked. ISMA downloads and checks its own software in a dedicated folder. You do not need Homebrew, a preinstalled Python, or terminal commands.
-
-## 2. Finish setup
+## 2. Finish setup and connect required tools
 
 When asked, quit and reopen the desktop app. Return to the [ISMA setup page](https://zendesk-ricardoa.github.io/csm-copilot-releases/#finish), select **Open the ISMA setup check in Codex**, and select **Send**.
 
-Use your own company accounts for sign-in. Setup shows which connections are ready and which need attention. You are finished when the connections needed for your chosen task are ready.
+Codex runs ISMA’s dependency checklist for the workflows you choose. Follow the **Install** and **Connect** prompts for the plugins you need, such as Gmail, Google Calendar, and Google Drive (including Docs and Slides). Sign in with your own company accounts.
+
+If Snowflake software is missing or incompatible, approve installation of Python and Snowflake CLI when asked. ISMA installs them in a dedicated folder. Converge for Gong and Zendesk Help Center use company-approved connections when required.
+
+Setup shows what is ready for each workflow and gives you the next step for anything still needed.
 
 If setup stops, share the error message with the release owner. Keep passwords and sign-in codes private.
 

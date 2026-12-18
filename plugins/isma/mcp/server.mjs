@@ -4839,7 +4839,10 @@ input.on("line", (line) => {
     } else if (request.method === "ping") {
       respond(request.id, {});
     } else if (request.id !== undefined) {
-      throw new BetaError("METHOD_NOT_FOUND", `Unsupported method: ${request.method}`);
+      // A discovery probe can precede initialize. Return a protocol error so
+      // clients can fall back to the legacy initialization handshake.
+      const error = { code: -32601, message: `Unsupported method: ${request.method}` };
+      process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: request.id, error })}\n`);
     }
   } catch (error) {
     if (request?.id !== undefined) fail(request.id, error);

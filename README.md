@@ -14,7 +14,7 @@ Codex downloads the plugin and its matching setup. Follow the approval prompts. 
 
 ## 2. Resume setup and connect required tools
 
-After Codex reports that ISMA is installed, open the [ISMA setup page](https://zendesk-ricardoa.github.io/csm-copilot-releases/#finish), select **2. Resume or finish ISMA setup in Codex**, and select **Send**. This step checks the installation and completes the matching release setup. If Codex asks you to restart, quit and reopen the desktop app, then use the same link again.
+After Codex reports that ISMA is installed, open the [ISMA setup page](https://zendesk-ricardoa.github.io/csm-copilot-releases/#finish), select **2. Resume or finish ISMA setup in Codex**, and select **Send**. This step can update the affected public ISMA installation, then check the installed version and complete its matching setup. If Codex asks you to restart, quit and reopen the desktop app, then use the same link again.
 
 Codex runs ISMA’s dependency checklist for the workflows you choose. Follow the **Install** and **Connect** prompts for the plugins you need, such as Gmail, Google Calendar, and Google Drive (including Docs and Slides). Sign in with your own company accounts.
 
@@ -30,8 +30,8 @@ Ask Codex to update ISMA from this repository while preserving your settings. Fo
 
 ## Release information
 
-Current package: **0.3.7-isma.live.codex.20261104161057**. The exact versioned setup is published before the installation branch is updated. Setup verifies the release digest, complete installed-file inventory and frozen release proof before importing settings. Shared release policy and non-credential connection settings are public; each person's credentials, profiles, cases and approvals stay local. Company authentication and source permissions determine data access.
+Current package: **0.3.7-isma.live.codex.20261218153116**. The exact versioned setup is published before the installation branch is updated. Setup verifies the release digest, complete installed-file inventory and frozen release proof before importing settings. Shared release policy and non-credential connection settings are public; each person's credentials, profiles, cases and approvals stay local. Company authentication and source permissions determine data access.
 
 The dependency checklist covers Snowflake, Gmail, Google Calendar, Google Drive, Converge, Zendesk Help Center, optional Slack and Cerebro, and private deck components. Supported additional installations need the user's approval and are verified before setup continues. Open an approved email draft in Gmail and use Insert signature to add your saved signature.
 
-This owner-authorized public candidate update retains the existing no-expiry policy and private draft protections. All automated checks passed for the frozen package. Independent colleague installation, live customer workflows and human rendered-output acceptance are separate from these technical checks.
+This public candidate fixes the startup check that could hide ISMA’s tools in Codex. The frozen package passed the technical checks. Independent colleague setup and live workflow acceptance are still pending.

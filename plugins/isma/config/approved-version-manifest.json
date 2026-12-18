@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "package_name": "isma",
-  "package_version": "0.3.7-isma.live.codex.20261104161057",
+  "package_version": "0.3.7-isma.live.codex.20261218153116",
   "renderer_baseline": "recovery-v3",
   "contract": "DeckBuildManifestV1",
   "workflow_contract": "CrossJourneyContextV1",
@@ -18,7 +18,7 @@
   "integrity": {
     "algorithm": "sha256",
     "files": {
-      ".codex-plugin/plugin.json": "6fbe1ebf6612d36e13df01afa8b21c4a53581e4355312ea839e804f5330ea85e",
+      ".codex-plugin/plugin.json": "c3a1146a66dc05a27f88cc3338cdff9b73e7c98aaa30f0326af8b69c33bf39e6",
       ".mcp.json": "5c5a795e87d45228f9a825daee93532496cf7cbaeef6bf0e086fd28e9980f06b",
       "config/feedback-form.json": "2f36fe343440f0acc7d9014bd59b0cb1d0c696afd62ab0b2ef9c190cb2854236",
       "config/invented-allowlist.json": "9382aed9e1598d5820e791dadac381f804a5941b19debda8f3a2334f70ffd807",
@@ -91,7 +91,7 @@
       "mcp/renewal-sequence-guidance.mjs": "d36d78832de334cefdb2e5eb0bdb186205be9f58f70f628f7a104806de680501",
       "mcp/renewal-source-resolver.mjs": "cb114827d2cafc5a59bf47c70e209a3540cc1a79e461ac3fc2ec808c47723531",
       "mcp/salesforce-contact-identity.mjs": "e85a577d2d809d7c2979e72088629c3d6b7d60edb502fea449b4cdece58d251d",
-      "mcp/server.mjs": "392bd7b8d1d84dc8cdb9145a8aada31cdca2f9cb02792cb8e9611b83f627c874",
+      "mcp/server.mjs": "fd8ee9b5dcddeb7ea5d2924223e6fa3cbd941afc4135b1a3643a9d362f0af1db",
       "mcp/setup-dependencies.mjs": "4d030c65e7175a5b1279c4ad67fab070cd8c3d72d83f5908018f79f296be3544",
       "mcp/setup-wizard.mjs": "fa5ed617c2fa83641070109aaeb3c2fb0ef5c7e93833986dfa84ec648cee382c",
       "mcp/signature-profile.mjs": "a5abbbbd336a076dde9a9c272429f698713e74cfc5927c69a54542ed425d1aae",
@@ -250,6 +250,6 @@
       "test/workflow-regression-protection.test.mjs": "85bf880f05e04d6b1c7b73241552760bb91c43e0fa992030c3a588de78a7d94c"
     }
   },
-  "expiration_policy": "none",
-  "release_capabilities": {}
+  "release_capabilities": {},
+  "expiration_policy": "none"
 }

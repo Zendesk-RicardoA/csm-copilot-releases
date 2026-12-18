@@ -6,27 +6,17 @@ Ask factual data questions directly. When a built-in report does not cover your 
 
 **No GitHub account or invitation is needed.** You need the Codex desktop app and your own company access to the connected tools.
 
-## 1. Open Codex
+## 1. Start setup
 
-Start a new chat. If Codex asks for a folder, create an empty folder called ISMA setup and select it.
+Open the [ISMA setup page](https://zendesk-ricardoa.github.io/csm-copilot-releases/#install) on your Mac and select **Open ISMA setup in Codex**. Review the request and select **Send**. If Codex asks for a folder, create or select an empty folder for setup.
 
-## 2. Copy and send this message
-
-```text
-Install ISMA from https://github.com/Zendesk-RicardoA/csm-copilot-releases.git. I approve installing ISMA and saving its setup settings. Keep my existing settings and use GitHub for future updates. Download the required setup automatically. Ask before installing additional software. Guide me through my company sign-in and tell me when to restart. Setup only; do not read customer data.
-```
-
-Codex downloads the plugin and its matching setup automatically. Follow the permission prompts it shows. You do not need to download or attach a setup file yourself.
+Codex downloads the plugin and its matching setup. Follow the approval prompts. If Codex cannot reach GitHub, approve the one-time network request if Codex shows it.
 
 If Snowflake software is missing or incompatible, approve the Python and Snowflake CLI installation when asked. ISMA downloads and checks its own software in a dedicated folder. You do not need Homebrew, a preinstalled Python, or terminal commands.
 
-## 3. Finish setup
+## 2. Finish setup
 
-When asked, quit and reopen the desktop app. Start a new chat and send:
-
-```text
-Finish ISMA setup. Check the connections I need and explain anything I still need to do.
-```
+When asked, quit and reopen the desktop app. Return to the [ISMA setup page](https://zendesk-ricardoa.github.io/csm-copilot-releases/#finish), select **Open the ISMA setup check in Codex**, and select **Send**.
 
 Use your own company accounts for sign-in. Setup shows which connections are ready and which need attention. You are finished when the connections needed for your chosen task are ready.
 

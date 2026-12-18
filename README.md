@@ -12,9 +12,9 @@ Open the [ISMA setup page](https://zendesk-ricardoa.github.io/csm-copilot-releas
 
 Codex downloads the plugin and its matching setup. Follow the approval prompts. If Codex cannot reach GitHub, approve the one-time network request if Codex shows it.
 
-## 2. Finish setup and connect required tools
+## 2. Resume setup and connect required tools
 
-When asked, quit and reopen the desktop app. Return to the [ISMA setup page](https://zendesk-ricardoa.github.io/csm-copilot-releases/#finish), select **Open the ISMA setup check in Codex**, and select **Send**.
+After Codex reports that ISMA is installed, open the [ISMA setup page](https://zendesk-ricardoa.github.io/csm-copilot-releases/#finish), select **Resume or finish ISMA setup in Codex**, and select **Send**. This step checks the installation and completes the matching release setup. If Codex asks you to restart, quit and reopen the desktop app, then use the same link again.
 
 Codex runs ISMA’s dependency checklist for the workflows you choose. Follow the **Install** and **Connect** prompts for the plugins you need, such as Gmail, Google Calendar, and Google Drive (including Docs and Slides). Sign in with your own company accounts.
 

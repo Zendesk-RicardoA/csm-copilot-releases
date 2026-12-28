@@ -1,7 +1,13 @@
-# ISMA startup compatibility update
+# ISMA 0.3.12 App Foundry candidate
 
-Package **0.3.7-isma.live.codex.20261218153116**.
+Package **0.3.12-isma.live.codex.20261228153530**.
 
-This candidate fixes the discovery response used when Codex loads the ISMA setup tools. It is based on the previous public 0.3.7 release.
+- Renewal Prep runs through the App Foundry private-draft handoff.
+- The renewal source is bound by exact Google Slides file ID. Recommendations
+  reads approved library decks by exact ID and ranks slides within those decks.
+- A full renewal draft puts Peer comparison immediately after Progress and keeps
+  the reviewed retained pages in order.
+- A fresh local process verified App Foundry startup. This candidate awaits the
+  remaining live and rendered-output acceptance for stable promotion.
 
-If an earlier public installation reports that ISMA is enabled but its setup tools are unavailable, open the [ISMA setup page](https://zendesk-ricardoa.github.io/csm-copilot-releases/#finish) and select **2. Resume or finish ISMA setup in Codex**. Review the update request, then select **Send**.
+See [how to test the candidate](CANDIDATE.md).

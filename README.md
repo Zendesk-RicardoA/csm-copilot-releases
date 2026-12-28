@@ -1,10 +1,25 @@
-# Install ISMA
+# ISMA
 
-ISMA brings customer information and recent interactions together to prepare outreach, meetings, plans and presentations. One plugin serves CSMs and managers.
+**ISMA is the Customer Success package for Codex at Zendesk.** Use it to decide which accounts need attention, prepare for customer conversations, and follow through on commitments. You review the work and approve actions that reach customers or update records.
 
-Ask factual data questions directly. When a built-in report does not cover your question, ISMA can use your existing verified Snowflake connection within the requested scope. A read-only analysis does not need a case or repeated approval prompts.
+[Set up ISMA](https://zendesk-ricardoa.github.io/csm-copilot-releases/#install) · [Browse the skills directory](https://zendesk-ricardoa.github.io/csm-copilot-releases/skills/)
 
-**No GitHub account or invitation is needed.** You need the Codex desktop app and your own company access to the connected tools.
+You need the Codex desktop app on your Mac and your company sign-in for the tools you use. Setup does not require a GitHub account or invitation.
+
+## Principles
+
+1. **Keep it clear.** Lead with the answer and the next step. Use plain language.
+2. **Verify before you act.** Check the account, source, and date. Say what’s missing or uncertain.
+3. **Keep the CSM in control.** Show the draft or proposed change. Get approval before sending, sharing, or updating a record.
+4. **Keep guidance current.** Verify changes against the source and fix outdated instructions where they live.
+
+## Prompts to try
+
+- **After a customer call.** “Review yesterday’s customer calls. Show me what we promised, check what’s already done, and prepare the replies and Gainsight logs I need to review.” *Requires the Customer Meeting Follow-up skill.*
+- **Prioritize open work.** “Show my open Gainsight calls to action. Tell me which accounts need a first contact and which have an outcome due soon.”
+- **Prepare for renewal.** “Help me prepare for a renewal conversation. Show recent progress, opportunities, and what I should validate with the customer.”
+
+## Setup and support
 
 ## 1. Start setup
 

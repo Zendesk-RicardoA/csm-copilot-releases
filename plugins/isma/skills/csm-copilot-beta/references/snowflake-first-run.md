@@ -26,9 +26,10 @@ merely because the plugin installed, the CLI exists or a profile was created.
    as a repair for these local failures.
    An unsupported software runtime can be repaired by the separately approved
    private installer without replacing the existing profile.
-6. When configured, use `beta_connect_snowflake_zdp`. The tester signs in through their company
-   browser. It verifies current user, role and warehouse only. No customer data is read. An
-   unapproved role remains a permission gap even after successful sign-in.
+6. When the profile is configured, run `beta_connect_snowflake_zdp` in the same turn for
+   explicit setup. While starting a task, `beta_setup_status` with `connect_snowflake_if_needed: true`
+   runs this check automatically. Snowflake opens company sign-in if needed. The check verifies
+   the current user, role and warehouse. If the role needs approval, show the role verification action.
 
 Do not set up schema-discovery memory, ZDM API keys, another Snowflake region, Gmail or Slides for
 this connection check. Continue their separate setup only when relevant to the requested workflow.

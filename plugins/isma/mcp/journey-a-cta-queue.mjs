@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { ctaPriorityFrom, ctaWorkTiming, ctaUnghostingGuidance, FIRST_CONTACT_SLA_DAYS } from "./cta-work-policy.mjs";
 import { spawnSync } from "node:child_process";
 
 import { BetaError } from "./core.mjs";
@@ -6,13 +7,14 @@ import { safeSnowflakeReadDiagnostics } from "./source-read-diagnostics.mjs";
 import { createTemporarySnowflakeConfig } from "./credential-bridges.mjs";
 
 const MAX_ROWS = 100;
+const LAST_DATE = "9999-12-31T23:59:59.999Z";
 const READ_TIMEOUT_MS = 25_000;
 
 const POLICIES = {
-  P0: { motion: "renewal_readiness", actionWindowDays: 7, sequenceDays: [1, 3, 6, 8] },
-  P1: { motion: "renewal_recovery", actionWindowDays: 14, sequenceDays: [1, 3, 6, 10] },
-  P2: { motion: "adoption_focused", actionWindowDays: null, sequenceDays: [1, 3, 6, 10, 12] },
-  P3: { motion: "expansion_focused", actionWindowDays: null, sequenceDays: [1, 4, 8, 12] },
+  P0: { motion: "renewal_readiness", sequenceDays: [1, 3, 6, 8] },
+  P1: { motion: "renewal_recovery", sequenceDays: [1, 3, 6, 10] },
+  P2: { motion: "adoption_focused", sequenceDays: [1, 3, 6, 10, 12] },
+  P3: { motion: "expansion_focused", sequenceDays: [1, 4, 8, 12] },
 };
 
 function isOpenCta(row) {
@@ -44,80 +46,63 @@ function renewalPriorityFrom(title) {
   return { priority: matched[1].toUpperCase(), partner: /\(\s*Partner\s*\)\s*$/i.test(matched[2]) };
 }
 
-function titlePriority(title) {
-  return typeof title === "string" ? /^\s*(P[0-4])\s*:/.exec(title.toUpperCase())?.[1] ?? null : null;
-}
-
-function interpretPriorityCta(title, createdAt, now) {
-  const renewal = interpretRenewalCta(title, createdAt, now);
-  if (renewal.priority) return renewal;
-  const priority = titlePriority(title);
-  if (!priority) return renewal;
-  const windowDays = priority === "P0" ? 7 : priority === "P1" ? 14 : null;
-  if (windowDays === null) return {
-    priority, partner: false, motion: null, actionDeadline: null,
-    actionState: "no_action_window", sequenceDays: [], warnings: [],
-  };
-  const created = asDate(createdAt);
-  if (!created) return {
-    priority, partner: false, motion: null, actionDeadline: null,
-    actionState: "missing_created_at", sequenceDays: [], warnings: ["PRIORITY_CTA_CREATED_AT_MISSING"],
-  };
-  const deadline = new Date(created.getTime() + windowDays * 24 * 60 * 60 * 1000);
+function interpretPriorityCta(title, createdAt, now, status, dueAt) {
+  const renewal = renewalPriorityFrom(title);
+  const priority = ctaPriorityFrom(title);
+  const policy = renewal.priority ? POLICIES[priority] : null;
+  const timing = ctaWorkTiming({priority, status, createdAt, dueAt, now});
+  if (renewal.priority && !policy) timing.warnings.push("RENEWAL_PRIORITY_POLICY_NOT_DEFINED");
   return {
-    priority, partner: false, motion: null, actionDeadline: deadline.toISOString(),
-    actionState: deadline.getTime() <= now.getTime() ? "overdue" : "upcoming",
-    sequenceDays: [], warnings: [],
+    priority, partner: renewal.partner, motion: policy?.motion ?? null,
+    sequenceDays: policy?.sequenceDays ?? [], ...timing,
   };
 }
 
-export function interpretRenewalCta(title, createdAt, now = new Date()) {
-  const { priority, partner } = renewalPriorityFrom(title);
-  if (!priority) return {
+export function interpretRenewalCta(title, createdAt, now = new Date(), status = "New") {
+  if (!renewalPriorityFrom(title).priority) return {
     priority: null, partner: false, motion: null, actionDeadline: null,
     actionState: "not_priority_cta", sequenceDays: [], warnings: [],
   };
-  const policy = POLICIES[priority];
-  if (!policy) return {
-    priority, partner, motion: null, actionDeadline: null, actionState: "policy_not_defined",
-    sequenceDays: [], warnings: ["RENEWAL_PRIORITY_POLICY_NOT_DEFINED"],
-  };
-  const created = asDate(createdAt);
-  if (policy.actionWindowDays === null) return {
-    priority, partner, motion: policy.motion, actionDeadline: null, actionState: "no_action_window",
-    sequenceDays: policy.sequenceDays, warnings: [],
-  };
-  if (!created) return {
-    priority, partner, motion: policy.motion, actionDeadline: null, actionState: "missing_created_at",
-    sequenceDays: policy.sequenceDays, warnings: ["RENEWAL_PRIORITY_CREATED_AT_MISSING"],
-  };
-  const actionDeadline = new Date(created.getTime() + policy.actionWindowDays * 24 * 60 * 60 * 1000);
-  return {
-    priority, partner, motion: policy.motion, actionDeadline: actionDeadline.toISOString(),
-    actionState: actionDeadline.getTime() <= now.getTime() ? "overdue" : "upcoming",
-    sequenceDays: policy.sequenceDays, warnings: [],
-  };
+  const result = interpretPriorityCta(title, createdAt, now, status, null);
+  const { priority, partner, motion, actionDeadline, actionState, sequenceDays } = result;
+  return { priority, partner, motion, actionDeadline, actionState, sequenceDays,
+    warnings: result.warnings.filter(code => code !== "CTA_OUTCOME_DUE_DATE_MISSING")
+      .map(code => code === "PRIORITY_CTA_CREATED_AT_MISSING" ? "RENEWAL_PRIORITY_CREATED_AT_MISSING" : code) };
 }
 
 function priorityRank(priority) {
   return priority ? Number(priority.slice(1)) : 5;
 }
 
-function actionRank(item) {
-  return item.action_state === "overdue" ? 0 : item.action_state === "upcoming" ? 1 : 2;
+// Both dates have already been normalized to UTC ISO timestamps.
+export function firstDue(firstContact, outcome) {
+  if (!firstContact) return outcome ?? null;
+  return outcome && outcome < firstContact ? outcome : firstContact;
 }
 
 function displayDate(value) {
+  // Queue dates are normalized once. Avoid reparsing these when formatting.
+  if (typeof value === "string" && value.endsWith("Z") && value.length === 24) return value.slice(0, 10);
   const parsed = asDate(value);
   return parsed ? parsed.toISOString().slice(0, 10) : "—";
 }
 
-function displayUrgency(item) {
-  if (item.action_state === "overdue") return "Overdue";
-  if (item.action_state === "upcoming") return "Due soon";
-  if (item.action_state === "missing_created_at") return "Creation date missing";
-  if (item.action_state === "policy_not_defined") return "No action rule";
-  return "No action deadline";
+export function firstContactLabel(item) {
+  if (item.action_deadline) {
+    return displayDate(item.action_deadline) + (item.action_state === "overdue" ? " (overdue)" : " (upcoming)");
+  }
+  if (item.warnings?.includes("RENEWAL_PRIORITY_POLICY_NOT_DEFINED")) return "No action rule";
+  return ({
+    not_applicable: "Not applicable", status_missing: "Status missing",
+    missing_created_at: "Creation date missing",
+  })[item.action_state] || "No action deadline";
+}
+
+export function outcomeLabel(item) {
+  if (!item.cta_due_at) return "Due date missing";
+  if (item.outcome_state === "terminal") return displayDate(item.cta_due_at) + " (closed)";
+  if (item.outcome_state === "status_missing") return displayDate(item.cta_due_at) + " (status missing)";
+  return displayDate(item.cta_due_at) + (item.outcome_state === "overdue" ? " (overdue)" : " (upcoming)");
 }
 
 function markdownCell(value) {
@@ -143,16 +128,20 @@ export function renderOwnedCtaQueue(items) {
     const rows = items.filter((item) => item.priority === priority);
     if (rows.length === 0) continue;
     lines.push(`### ${heading}`);
-    lines.push("| Priority | Account | CTA | Status | Created | Action deadline | Urgency |");
+    lines.push("| Priority | Account | CTA | Status | Created | First-contact SLA | Outcome due |");
     lines.push("| --- | --- | --- | --- | --- | --- | --- |");
     for (const item of rows) {
-      lines.push(`| ${markdownCell(item.priority || "Other")} | ${markdownCell(item.account_display_name)} | ${markdownCell(item.cta_title)} | ${markdownCell(item.cta_status)} | ${displayDate(item.created_at)} | ${displayDate(item.action_deadline)} | ${displayUrgency(item)} |`);
+      lines.push(`| ${markdownCell(item.priority || "Other")} | ${markdownCell(item.account_display_name)} | ${markdownCell(item.cta_title)} | ${markdownCell(item.cta_status)} | ${displayDate(item.created_at)} | ${firstContactLabel(item).replace("(overdue)", "(Overdue)").replace("(upcoming)", "(Within SLA)")} | ${outcomeLabel(item).replace("(overdue)", "(Outcome overdue)").replace("(upcoming)", "(Outcome pending)")} |`);
     }
   }
   return lines.join("\n").trim();
 }
 
 export function presentOwnedCtaQueue(rows, now = new Date()) {
+  return buildQueue(rows, now);
+}
+
+function buildQueue(rows, now, selections = null) {
   const queue = [];
   const ownershipAlerts = [];
   for (const row of rows) {
@@ -164,7 +153,7 @@ export function presentOwnedCtaQueue(rows, now = new Date()) {
     if (typeof ctaId !== "string" || typeof accountId !== "string" || typeof title !== "string" || typeof status !== "string") {
       throw new BetaError("CTA_QUEUE_RESPONSE_INVALID", "The CTA queue response was missing a required field.");
     }
-    const policy = interpretPriorityCta(title, field(row, "CTA_CREATED_AT"), now);
+    const policy = interpretPriorityCta(title, field(row, "CTA_CREATED_AT"), now, status, field(row, "CTA_DUE_AT"));
     const item = {
       work_item_ref: opaqueRef("cta", ctaId),
       account_ref: opaqueRef("account", accountId),
@@ -172,7 +161,12 @@ export function presentOwnedCtaQueue(rows, now = new Date()) {
       cta_title: title,
       cta_status: status,
       created_at: iso(field(row, "CTA_CREATED_AT")),
-      cta_due_at: iso(field(row, "CTA_DUE_AT")),
+      cta_due_at: policy.outcomeDeadline,
+      outcome_deadline: policy.outcomeDeadline,
+      planned_follow_up: status.trim().toLowerCase() === "planned"
+        ? ctaUnghostingGuidance(policy.priority, { outcomeDueAt: policy.outcomeDeadline }) : null,
+      outcome_state: policy.outcomeState,
+      next_deadline: firstDue(policy.actionDeadline, policy.outcomeDeadline),
       priority: policy.priority,
       renewal_motion: policy.motion,
       partner_renewal: policy.partner,
@@ -181,10 +175,12 @@ export function presentOwnedCtaQueue(rows, now = new Date()) {
       sequence_days: policy.sequenceDays,
       warnings: policy.warnings,
     };
-    if (field(row, "CTA_DISPOSITION") === "queue") {
+    const disposition = field(row, "CTA_DISPOSITION");
+    if (selections) selections.push({ row, item, accountId, ctaId, disposition });
+    if (disposition === "queue") {
       item.why_this_is_here = "You own this open CTA and the account is in your current book.";
       queue.push(item);
-    } else if (field(row, "CTA_DISPOSITION") === "ownership_alert") {
+    } else if (disposition === "ownership_alert") {
       ownershipAlerts.push({
         ...item,
         warning: "You still own this open CTA, but the account is no longer in your book.",
@@ -195,19 +191,51 @@ export function presentOwnedCtaQueue(rows, now = new Date()) {
   }
   queue.sort((left, right) => (
     priorityRank(left.priority) - priorityRank(right.priority)
-    || actionRank(left) - actionRank(right)
-    || (left.action_deadline || "9999-12-31T23:59:59.999Z").localeCompare(right.action_deadline || "9999-12-31T23:59:59.999Z")
-    || (left.cta_due_at || "9999-12-31T23:59:59.999Z").localeCompare(right.cta_due_at || "9999-12-31T23:59:59.999Z")
+    || (left.next_deadline ?? LAST_DATE).localeCompare(right.next_deadline ?? LAST_DATE)
     || left.work_item_ref.localeCompare(right.work_item_ref)
   ));
+  const capped = rows.filter(row => field(row, "ROW_TYPE") !== "scope").length > MAX_ROWS;
+  queue.forEach((item, index) => { item.priority_rank = index + 1; });
   return {
-    queue: queue.map((item, index) => ({ ...item, priority_rank: index + 1 })),
+    queue,
     ownership_alerts: ownershipAlerts,
-    source_limit_reached: rows.filter((row) => field(row, "ROW_TYPE") !== "scope").length > MAX_ROWS,
-    source_limit_warning: rows.filter((row) => field(row, "ROW_TYPE") !== "scope").length > MAX_ROWS
+    source_limit_reached: capped,
+    source_limit_warning: capped
       ? "More than 100 open owned CTAs matched. The queue is limited to the highest-priority 101 items; narrow the request before making a decision beyond those items."
       : null,
   };
+}
+
+// Bind the normalized references from this read only. Never hash a row twice,
+// bind an excluded row, or let a duplicate reference select a different account.
+function queueWithSelections(rows, now, dailyFocus = false) {
+  const selections = [];
+  const queue = buildQueue(rows, now, selections);
+  const outreach = new Map(), meetingPrep = new Map(), seen = new Set();
+  for (const {row, item, accountId, ctaId, disposition} of selections) {
+    const ref = item.work_item_ref;
+    if (seen.has(ref)) {
+      outreach.delete(ref);
+      meetingPrep.delete(ref);
+      continue;
+    }
+    seen.add(ref);
+    const selection = {
+      accountId, ctaId, accountName: field(row, "ACCOUNT_NAME") || "Selected account",
+      ownerId: field(row, "CTA_OWNER_ID") || null,
+    };
+    if (!dailyFocus) selection.monitorLink = field(row, "CTA_MONITOR_LINK");
+    if (disposition === "queue") outreach.set(ref, selection);
+    if (!dailyFocus && /^001[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/.test(accountId)) {
+      meetingPrep.set(ref, { ...selection, ctaDisposition: disposition, item });
+    }
+  }
+  // The host retains these bindings in separate, expiring workflow state.
+  Object.defineProperties(queue, {
+    runtimeSelectionByWorkItem: { value: outreach, enumerable: false },
+    runtimeMeetingPrepSelectionByWorkItem: { value: meetingPrep, enumerable: false },
+  });
+  return queue;
 }
 
 export function buildOwnedCtaScopeSql() {
@@ -218,7 +246,16 @@ WHERE LOWER(EMAIL) = LOWER(CURRENT_USER())
 `.trim();
 }
 
-export function buildOwnedCtaQueueSql() {
+export function buildOwnedCtaQueueSql(selection = null) {
+  let selectedFilter = "";
+  if (selection) {
+    const { accountId, ctaId } = selection;
+    if (!/^001[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/.test(accountId || "")
+      || !/^[A-Za-z0-9_-]{1,120}$/.test(ctaId || "")) {
+      throw new BetaError("MEETING_PREP_CTA_SELECTION_REQUIRED", "Use the exact CTA selection returned by the owned queue.");
+    }
+    selectedFilter = "\n    AND company.SFDC_ACCOUNT_ID = '" + accountId + "' AND cta.GSID = '" + ctaId + "'";
+  }
   return `
 WITH authenticated_csm AS (
   SELECT GSID
@@ -229,6 +266,7 @@ WITH authenticated_csm AS (
 ), owned_open_ctas AS (
   SELECT
     cta.GSID AS cta_id,
+    cta.OWNER_ID AS cta_owner_id,
     company.SFDC_ACCOUNT_ID AS account_id,
     company.NAME AS account_name,
     cta.NAME AS cta_name,
@@ -248,7 +286,7 @@ WITH authenticated_csm AS (
     AND status_pl.VALID_TO_TIMESTAMP >= '9999-01-01'::TIMESTAMP
   WHERE cta.VALID_TO_TIMESTAMP >= '9999-01-01'::TIMESTAMP
     AND scope.scope_count = 1
-    AND status_pl.IS_OPEN_STATUS = TRUE
+    AND status_pl.IS_OPEN_STATUS = TRUE${selectedFilter}
   ORDER BY
     CASE
       WHEN REGEXP_LIKE(cta.NAME, '^[[:space:]]*P0[[:space:]]*:.*', 'i') THEN 0
@@ -258,12 +296,15 @@ WITH authenticated_csm AS (
       WHEN REGEXP_LIKE(cta.NAME, '^[[:space:]]*P4[[:space:]]*:.*', 'i') THEN 4
       ELSE 5
     END,
-    cta.CREATED_DATE ASC NULLS LAST,
+    LEAST_IGNORE_NULLS(cta.DUE_DATE::TIMESTAMP_NTZ, CASE WHEN LOWER(TRIM(status_pl.NAME)) = 'new' THEN CASE
+      WHEN REGEXP_LIKE(cta.NAME, '^[[:space:]]*P0[[:space:]]*:.*', 'i') THEN DATEADD(day, ${FIRST_CONTACT_SLA_DAYS.P0}, cta.CREATED_DATE)
+      WHEN REGEXP_LIKE(cta.NAME, '^[[:space:]]*P1[[:space:]]*:.*', 'i') THEN DATEADD(day, ${FIRST_CONTACT_SLA_DAYS.P1}, cta.CREATED_DATE)
+    END END) ASC NULLS LAST,
     cta.GSID
-  LIMIT ${MAX_ROWS + 1}
+  LIMIT ${selection ? 2 : MAX_ROWS + 1}
 )
 SELECT 'scope' AS row_type, scope.scope_count,
-  NULL::STRING AS cta_id, NULL::STRING AS account_id, NULL::STRING AS account_name,
+  NULL::STRING AS cta_id, NULL::STRING AS cta_owner_id, NULL::STRING AS account_id, NULL::STRING AS account_name,
   NULL::STRING AS cta_name, NULL::TIMESTAMP_NTZ AS cta_created_at,
   NULL::TIMESTAMP_NTZ AS cta_due_at, NULL::STRING AS cta_monitor_link,
   NULL::STRING AS cta_status, NULL::BOOLEAN AS cta_status_is_open,
@@ -271,10 +312,32 @@ SELECT 'scope' AS row_type, scope.scope_count,
 FROM scope
 UNION ALL
 SELECT 'cta' AS row_type, 1 AS scope_count,
-  cta.cta_id, cta.account_id, cta.account_name, cta.cta_name, cta.cta_created_at, cta.cta_due_at,
+  cta.cta_id, cta.cta_owner_id, cta.account_id, cta.account_name, cta.cta_name, cta.cta_created_at, cta.cta_due_at,
   cta.cta_monitor_link, cta.cta_status, cta.cta_status_is_open, cta.cta_disposition
 FROM owned_open_ctas AS cta
 `.trim();
+}
+
+export async function readOwnedMeetingPrepCtaWithSession({ session, selection, now = new Date() }) {
+  if (!selection) throw new BetaError("MEETING_PREP_CTA_SELECTION_REQUIRED", "Use the exact CTA selection returned by the owned queue.");
+  const rows = await session.query(buildOwnedCtaQueueSql(selection), { timeoutMs: READ_TIMEOUT_MS });
+  const scope = rows?.find(row => field(row, "ROW_TYPE") === "scope");
+  const matches = rows?.filter(row => field(row, "ROW_TYPE") === "cta") || [];
+  const [match] = matches;
+  if (!scope || Number(field(scope, "SCOPE_COUNT")) !== 1 || matches.length !== 1 || !isOpenCta(match)
+    || field(match, "CTA_ID") !== selection.ctaId || field(match, "ACCOUNT_ID") !== selection.accountId) {
+    throw new BetaError("MEETING_PREP_CTA_SCOPE_CHANGED", "The selected CTA is no longer uniquely open under your ownership for this account.");
+  }
+  const queue = presentOwnedCtaQueue(rows, now);
+  const item = queue.queue[0] || queue.ownership_alerts[0];
+  return {
+    priority: item.priority, title: item.cta_title, status: item.cta_status,
+    created_at: item.created_at, due_at: item.cta_due_at,
+    action_deadline: item.cta_status === "New" ? item.action_deadline : null,
+    urgency: item.cta_status === "New" ? item.action_state : "Not applicable",
+    monitor_link: field(match, "CTA_MONITOR_LINK"),
+    disposition: field(match, "CTA_DISPOSITION"),
+  };
 }
 
 function parseRows(stdout) {
@@ -310,32 +373,8 @@ export function readOwnedCtaQueue({ connectionName = "zdp-global", runner = spaw
     if (!scope || Number(field(scope, "SCOPE_COUNT")) !== 1) {
       throw new BetaError("CTA_QUEUE_SCOPE_UNAVAILABLE", "The signed-in Snowflake user does not map to one CSM profile, so no CTA queue was shown.");
     }
-    const queue = presentOwnedCtaQueue(ctaRows, now);
+    const queue = queueWithSelections(ctaRows, now);
     queue.display_table = renderOwnedCtaQueue(queue.queue);
-    // The MCP returns only opaque work-item references. Keep the matching source account ID in
-    // process memory so a later selected-account read can use the exact item without asking the
-    // CSM to paste an account ID or persisting it in a case file.
-    const runtimeSelectionByWorkItem = new Map();
-    for (const row of ctaRows) {
-      if (field(row, "CTA_DISPOSITION") !== "queue") continue;
-      const ctaId = field(row, "CTA_ID");
-      const accountId = field(row, "ACCOUNT_ID");
-      if (typeof ctaId === "string" && typeof accountId === "string") {
-        runtimeSelectionByWorkItem.set(opaqueRef("cta", ctaId), {
-          accountId,
-          ctaId,
-          accountName: field(row, "ACCOUNT_NAME") || "Selected account",
-          // This is a short-lived selection binding only. It is not returned
-          // in the queue and is never written to a case file.
-          monitorLink: field(row, "CTA_MONITOR_LINK"),
-        });
-      }
-    }
-    Object.defineProperty(queue, "runtimeSelectionByWorkItem", {
-      value: runtimeSelectionByWorkItem,
-      enumerable: false,
-      writable: false,
-    });
     queue.read_deadline_seconds = READ_TIMEOUT_MS / 1000;
     queue.source = "Gainsight CTA queue and current account ownership";
     queue.read_at = now.toISOString();
@@ -346,7 +385,7 @@ export function readOwnedCtaQueue({ connectionName = "zdp-global", runner = spaw
 }
 
 /** Uses the one temporary authenticated session created for the active case. */
-export async function readOwnedCtaQueueWithSession({ session, now = new Date() } = {}) {
+export async function readOwnedCtaQueueWithSession({ session, now = new Date(), dailyFocus = false } = {}) {
   const startedAt = Date.now();
   let workerStart = null;
   let ctaRows;
@@ -376,25 +415,8 @@ export async function readOwnedCtaQueueWithSession({ session, now = new Date() }
     if (error instanceof BetaError && error.code === "CTA_QUEUE_SCOPE_UNAVAILABLE") throw error;
     throw new BetaError("CTA_QUEUE_READ_FAILED", "The CTA queue could not be read. Check the existing Snowflake connection and try again.", diagnostic);
   }
-  const queue = presentOwnedCtaQueue(ctaRows, now);
-  queue.display_table = renderOwnedCtaQueue(queue.queue);
-  const runtimeSelectionByWorkItem = new Map();
-  for (const row of ctaRows) {
-    if (field(row, "CTA_DISPOSITION") !== "queue") continue;
-    const ctaId = field(row, "CTA_ID");
-    const accountId = field(row, "ACCOUNT_ID");
-    if (typeof ctaId === "string" && typeof accountId === "string") {
-      runtimeSelectionByWorkItem.set(opaqueRef("cta", ctaId), {
-        accountId,
-        ctaId,
-        accountName: field(row, "ACCOUNT_NAME") || "Selected account",
-        // This is a short-lived selection binding only. It is not returned
-        // in the queue and is never written to a case file.
-        monitorLink: field(row, "CTA_MONITOR_LINK"),
-      });
-    }
-  }
-  Object.defineProperty(queue, "runtimeSelectionByWorkItem", { value: runtimeSelectionByWorkItem, enumerable: false });
+  const queue = queueWithSelections(ctaRows, now, dailyFocus);
+  if (!dailyFocus) queue.display_table = renderOwnedCtaQueue(queue.queue);
   queue.read_deadline_seconds = READ_TIMEOUT_MS / 1000;
   queue.source = "Gainsight CTA queue and current account ownership";
   queue.read_at = now.toISOString();

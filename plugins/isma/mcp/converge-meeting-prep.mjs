@@ -95,7 +95,7 @@ export class ConvergeMeetingPrepBridge {
     };
   }
 
-  start({ ownerRef, account, startDate, endDate, query, keywordSearchRequested = false }) {
+  start({ ownerRef, account, ownedCta = null, startDate, endDate, query, keywordSearchRequested = false }) {
     this.prune();
     if (query && keywordSearchRequested !== true) throw new BetaError("CONVERGE_KEYWORD_FILTER_NOT_REQUESTED", "List calls in the requested window; use keywords only when the CSM explicitly requested a keyword search.");
     if (query != null && (typeof query !== "string" || !query.trim() || query.length > 500)) {
@@ -105,6 +105,7 @@ export class ConvergeMeetingPrepBridge {
     const lookup = {
       ownerRef, accountId: accountId(account.accountId), accountName: account.accountName,
       account_scope: account.account_scope || 'csm_book',
+      ownedCta,
       ...convergeCallWindow({ startDate, endDate }), query: query || null,
       calls: new Map(), expiresAt: this.now() + TTL_MS,
     };
@@ -157,7 +158,8 @@ export class ConvergeMeetingPrepBridge {
     const candidates = [...lookup.calls.values()].sort((a, b) => b.at - a.at).map((call) => {
       const selectionRef = this.randomUUID();
       selections.set(selectionRef, { provider: "Converge", conversationKey: call.conversation_key,
-        accountId: lookup.accountId, accountName: lookup.accountName, account_scope: lookup.account_scope, callAt: call.call_start_datetime });
+        accountId: lookup.accountId, accountName: lookup.accountName, account_scope: lookup.account_scope,
+        ownedCta: lookup.ownedCta, callAt: call.call_start_datetime });
       return { call_selection_ref: selectionRef, call_at: call.call_start_datetime,
         ...(call.title != null ? { title: call.title } : {}), ...(call.summary != null ? { summary: call.summary } : {}) };
     });
@@ -177,7 +179,7 @@ export class ConvergeMeetingPrepBridge {
       next_action: "Use the existing native request/result for analysis and binding. Do not fetch the selected transcript again." };
     const ref = existing?.[0] || this.randomUUID();
     if (!existing) {
-      this.retain(this.reads, ref, { ownerRef, caseId, sourceDigest, accountId: accountId(selection.accountId), timezoneMissing: !/(?:Z|[+-][0-9]{2}:[0-9]{2})$/i.test(selection.callAt || ""), expiresAt: this.now() + TTL_MS });
+      this.retain(this.reads, ref, { ownerRef, caseId, sourceDigest, accountId: accountId(selection.accountId), callAt: selection.callAt, timezoneMissing: !/(?:Z|[+-][0-9]{2}:[0-9]{2})$/i.test(selection.callAt || ""), expiresAt: this.now() + TTL_MS });
     }
     return { call_read_ref: ref, native_request: { provider: "Converge", tool: "get_customer_call", arguments: { conversation_key: key } },
       expected_account_id: selection.accountId };
@@ -204,6 +206,7 @@ export class ConvergeMeetingPrepBridge {
     const receipt = { provider: "Converge", approval_basis: "approved_mcp_capabilities",
       case_id: caseRecord.case_id, package_version: caseRecord.package_version,
       source_locator_digest: read.sourceDigest, account_ref_digest: caseRecord.account_ref_digest,
+      ...(read.callAt ? {call_at:read.callAt} : {}),
       source_result_digest: sourceResultDigest, findings_digest: evidenceDigest, finding_count: findingCount,
       warning_codes: [...new Set([...warningCodes, ...(read.timezoneMissing ? ["CALL_TIMEZONE_NOT_RETURNED"] : [])])], processing_boundary: "authenticated_native_mcp_and_desktop_host" };
     return { ...receipt, evidence_digest: hash(JSON.stringify(receipt)) };

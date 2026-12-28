@@ -88,7 +88,15 @@ export function routeWorkflowIntent(intent, { preparationMode } = {}) {
   };
   if (!routes[intent]) throw new BetaError("INVALID_WORKFLOW_INTENT", "Use one of the supported workflow intents.");
   const mode = meetingPreparationMode(intent === "meeting_preparation" ? "meeting_prep" : intent, preparationMode);
-  const route = mode ? {
+  let route = routes[intent];
+  if (intent === "outreach" || intent === "follow_up") {
+    route = {
+      ...route,
+      first_tool: "beta_create_authorized_journey_a_case",
+      next_action: "Start or reuse an outreach case. Use the existing work item reference for a selected CTA. For a named account, call beta_register_selected_account with account_name and follow its continuation request. Use the owned CTA queue for prioritization or when the CSM asks for their CTAs.",
+    };
+  }
+  if (mode) route = {
     ...routes[intent],
     preparation_mode: mode,
     requires_case: mode === "selected_call",
@@ -97,7 +105,7 @@ export function routeWorkflowIntent(intent, { preparationMode } = {}) {
     next_action: mode === "account_brief"
       ? "Start the named account brief now and show its ordered account_brief_display sections and tables. Recent-call summaries are already part of the brief. Do not ask for the upcoming meeting date. Do not start a separate recording search, create a case or request transcript selection. Put optional meeting questions after the brief. Without temporary-chart authorization, deliver the brief first and offer chart authorization once."
       : "Use the explicitly requested historical recording context and the existing Converge picker. A call must be chosen before case creation or transcript analysis. Reuse a fresh same-account brief; retain every existing review and draft-authorization gate.",
-  } : routes[intent];
+  };
   return {
     intent,
     ...route,

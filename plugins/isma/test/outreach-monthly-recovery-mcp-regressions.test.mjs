@@ -70,7 +70,12 @@ test("native metric timeout recovery reports attempt two, preserves contacts, an
   assert.equal(recovering.source_progress.source_deadline_seconds, 120);
   assert.equal(recovering.source_progress.stage_deadline_seconds, 300);
   assert.equal(recovering.recommended_contacts.length, 2);
+  assert.equal(recovering.chat_preview_allowed, true);
   assert.deepEqual(recovering.prioritized_contacts.map(c => c.contact_ref), run.contacts.prioritized_contacts.map(c => c.contact_ref));
+  const preview = await s.call("beta_continue_journey_a_contact_evidence", { ...run.args, preview_context_only: true });
+  assert.equal(preview.status, "chat_preview_context");
+  assert.equal(preview.brief.product_performance_metrics.rows.find(row => row.metric === "Knowledge views").value, 1343);
+  assert.equal(preview.completion_request, undefined);
   const premature = await s.call("beta_complete_journey_a_contact_evidence", { ...run.args, gmail_metadata_state: "unavailable",
     gmail_metadata_message_count: 0, source_gap_codes: ["GMAIL_METADATA_UNAVAILABLE"] });
   assert.equal(premature.code, "PERFORMANCE_METRICS_PENDING");

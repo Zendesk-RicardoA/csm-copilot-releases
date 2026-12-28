@@ -1,0 +1,35 @@
+{
+  "progress": {
+    "card_1.headline": "You improved self-service without lowering customer satisfaction",
+    "card_1.metric_comparison": "Self-service resolution:\n48% vs. 39% (+9pp YoY)",
+    "card_1.why_it_matters": "Illustrative example: more customers resolved routine needs on their own.",
+    "card_2.headline": "You kept first reply time stable as demand grew",
+    "card_2.metric_comparison": "First reply time:\n4.8h vs. 4.7h (+0.1h YoY)",
+    "card_2.why_it_matters": "Illustrative example: service stayed consistent while the team handled more work.",
+    "card_3.headline": "Your team handled more demand with the same capacity",
+    "card_3.metric_comparison": "Tickets per agent:\n680 vs. 590 (+15.3% YoY)",
+    "card_3.why_it_matters": "Illustrative example: the operating model supported higher volume.",
+    "header": "Your progress over the past year\nIllustrative data for layout review only"
+  },
+  "opportunities": {
+    "card_1.headline": "Resolution time may be creating extra customer effort ",
+    "card_1.what_the_data_shows": "Median resolution time:\n21h vs. 15h (+40% YoY)",
+    "card_1.customer_impact_opportunity": "Hypothesis: repeatable steps may be adding avoidable handoffs. Validate this in the call.",
+    "card_2.headline": "Self-service is improving, but repeat contacts remain high",
+    "card_2.what_the_data_shows": "Repeat contacts:\n18% vs. 14% (+4pp YoY)",
+    "card_2.customer_impact_opportunity": "Hypothesis: a small number of issues may need clearer answers.",
+    "card_3.headline": "Demand is uneven across the team",
+    "card_3.what_the_data_shows": "Ticket distribution:\n3.1× between teams (illustrative)",
+    "card_3.customer_impact_opportunity": "Hypothesis: a more consistent routing approach may reduce delays.",
+    "header": "Opportunities to build on\nIllustrative data for layout review only"
+  },
+  "focus": {
+    "card_1.focus_area": "Make recurring requests easier to resolve",
+    "card_1.customer_benefit": "Focus hypothesis: Map the highest-repeat issues and agree the first workflow to simplify.\n\nIf confirmed: fewer repeat contacts and clearer ownership.",
+    "card_2.focus_area": "Reduce friction in the handoff path",
+    "card_2.customer_benefit": "Focus hypothesis: Review where tickets pause between teams or stages.\n\nIf confirmed: faster resolution and less customer effort.",
+    "card_3.focus_area": "Make trusted answers easier to find",
+    "card_3.customer_benefit": "Focus hypothesis: Validate which key answers customers and agents struggle to locate.\n\nIf confirmed: stronger self-service and more consistent handling.",
+    "header": "Where to focus next"
+  }
+}

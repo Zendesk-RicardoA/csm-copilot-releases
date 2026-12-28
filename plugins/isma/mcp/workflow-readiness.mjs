@@ -52,11 +52,12 @@ export function summarizeWorkflowReadiness({ workflow, availableTools, setupStat
   else if (steps.every((item) => item.state === "healthy" || item.state === "available_unverified")) state = "available_unverified";
   return {
     state,
+    can_start: state === "available_unverified" || state === "degraded",
     ...(mode ? { preparation_mode: preparationMode, successful_ending: mode.successful_ending } : {}),
     steps,
     meaning: state === "available_unverified"
-      ? "Required controls are exposed, but source execution and customer-facing output have not all been verified in this session."
-      : state === "degraded" ? "A required source step failed in this session; do not describe this workflow as ready."
+      ? "The required setup and tools are available. Start the task and verify its results as each source returns."
+      : state === "degraded" ? "A source step failed earlier in this session. Use its error when continuing that step. Other available steps can run."
         : state === "approval_required" ? "This package and private runtime do not approve live source reads. Connection setup is not permission to read customer data."
         : state === "blocked" ? "A required workflow step is missing from the loaded package."
           : state === "fresh_session_required" ? "The installed package changed after this process loaded; start a fresh beta session."

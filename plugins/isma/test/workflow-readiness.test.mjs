@@ -13,12 +13,14 @@ const matched = { state: "matched" };
 test("setup and exposed steps do not claim a source read has succeeded", () => {
   const state = summarizeWorkflowReadiness({ workflow: "daily_focus", availableTools: tools, setupStatus: "ready", packageStatus: matched });
   assert.equal(state.state, "available_unverified");
+  assert.equal(state.can_start, true);
   assert.equal(state.steps[0].state, "available_unverified");
 });
 
 test("connected sources are not live-ready when package execution approval is missing", () => {
   const state = summarizeWorkflowReadiness({ workflow: "daily_focus", availableTools: tools, setupStatus: "ready", packageStatus: matched, executionApproval: "approval_required" });
   assert.equal(state.state, "approval_required");
+  assert.equal(state.can_start, false);
   assert.equal(state.steps.find((step) => step.step === "work_signals").state, "available_unverified");
 });
 
@@ -26,6 +28,7 @@ test("missing selected-transcript control blocks meeting prep", () => {
   const availableTools = tools.filter((name) => name !== "beta_bind_converge_call_evidence");
   const state = summarizeWorkflowReadiness({ workflow: "meeting_prep", availableTools, setupStatus: "ready", packageStatus: matched });
   assert.equal(state.state, "blocked");
+  assert.equal(state.can_start, false);
   assert.equal(state.steps.find((step) => step.step === "selected_transcript").state, "missing");
 });
 
@@ -51,6 +54,7 @@ test("case-bound CTA failure degrades outreach, not the separate Daily Focus dig
   recordWorkflowOutcome(observations, { toolName: "beta_read_owned_cta_queue", errorCode: "CTA_QUEUE_READ_TIMEOUT", elapsedMs: 25_013, now: new Date("2026-09-24T10:00:00Z") });
   const outreach = summarizeWorkflowReadiness({ workflow: "outreach", availableTools: tools, setupStatus: "ready", packageStatus: matched, observations });
   assert.equal(outreach.state, "degraded");
+  assert.equal(outreach.can_start, true);
   assert.equal(outreach.steps[0].last_error_code, "CTA_QUEUE_READ_TIMEOUT");
   const daily = summarizeWorkflowReadiness({ workflow: "daily_focus", availableTools: tools, setupStatus: "ready", packageStatus: matched, observations });
   assert.equal(daily.state, "available_unverified");
@@ -89,6 +93,7 @@ test("loaded package mismatch requests a fresh process, not a false ready state"
   assert.equal(packageStatus.state, "fresh_session_required");
   const state = summarizeWorkflowReadiness({ workflow: "meeting_prep", availableTools: tools, setupStatus: "ready", packageStatus });
   assert.equal(state.state, "fresh_session_required");
+  assert.equal(state.can_start, false);
   assert.equal(assessLoadedPackageVersion({ loadedVersion: "invented-1", diskVersion: "invented-1", approvedVersion: "invented-2" }).state, "approved_version_mismatch");
 });
 

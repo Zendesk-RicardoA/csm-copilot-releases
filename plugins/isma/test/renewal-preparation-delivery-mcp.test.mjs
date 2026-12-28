@@ -113,3 +113,21 @@ test('a restart, wrong case and invalid wait cannot create a new read or recover
   const unavailable = await restarted.call('beta_continue_renewal_preparation', f.args);
   assert.equal(unavailable.value.code, 'RENEWAL_EVIDENCE_RUN_EXPIRED');
 });
+
+test('a queued adoption CTA never suggests renewal but supports an explicit renewal request',async t=>{
+  const {server}=await setup(t,'adoption_queue');
+  const {value:{case_id}}=await server.call('beta_create_authorized_journey_a_case',{language:'en'});
+  const {value:queue}=await server.call('beta_read_owned_cta_queue',{case_id});
+  assert.deepEqual(queue.renewal_suggestion_refs,[]);
+  const args={case_id,work_item_ref:queue.queue[0].work_item_ref};
+  const options=await server.call('beta_get_renewal_preparation_options',args);
+  assert.equal(options.value.applies,false);
+  const automatic=await server.call('beta_prepare_renewal_conversation_brief',args);
+  assert.equal(automatic.value.code,'RENEWAL_REQUEST_REQUIRED');
+  const requested=await server.call('beta_prepare_renewal_conversation_brief',{...args,explicitly_requested:true});
+  assert.equal(requested.value.status,'collecting');
+  assert.equal(requested.value.selected_cta.title,'P1: Guide Adoption');
+  const delivery=await server.call('beta_continue_renewal_preparation',requested.value.continuation_request.arguments);
+  assert.match(delivery.result.content[0].text,/CTA focus.*Guide Adoption/);
+  assert.equal(delivery.result.structuredContent.next_action.kind,'select_cards');
+});

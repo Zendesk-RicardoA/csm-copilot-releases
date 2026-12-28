@@ -14,6 +14,7 @@ import {
   approveGate,
   bindAccountIntelligenceCore,
   bindRecommendationReviewPackage,
+  nextGate,
   createInventedCase,
   publicCaseStatus,
   readJson,
@@ -49,6 +50,8 @@ import {
 } from "./owner-assisted-development.mjs";
 import { probeSnowflakeZdp, writeCredentialState } from "./credential-bridges.mjs";
 import {inspectSnowflakeSetup, configureSnowflakeSetup, applySnowflakeSetupStatus} from './snowflake-onboarding.mjs';
+import { resolveSnowflakeCommand } from "./snowflake-runtime.mjs";
+import { CTA_REQUEST, OUTSIDE_BOOK, OUTSIDE_NOTE, readRequestedCta } from "./account-work-request.mjs";
 import { readOwnedCtaQueueWithSession } from "./journey-a-cta-queue.mjs";
 import { presentDailyFocusWorkSignals } from "./daily-focus-work-signals.mjs";
 import { readPortfolioRelationships, PortfolioRelationshipReadJobs } from "./journey-a-portfolio-relationships.mjs";
@@ -73,23 +76,31 @@ import {
   readMeetingPrepCallCandidatesWithSession,
   readMeetingPrepCallCandidatesInRangeWithSession,
   requireMeetingPrepCallDateRange,
-  resolveMeetingPrepAccountScope,
   validateMeetingPrepCallLinkWithSession,
 } from "./meeting-prep-call-selection.mjs";
 import { MeetingPrepCallLookupJobs } from "./meeting-prep-call-lookup-jobs.mjs";
 import { ConvergeMeetingPrepBridge } from "./converge-meeting-prep.mjs";
-import { MeetingPrepAccountBriefJobs, buildMeetingPrepCaseAccountScopeSql, readMeetingPrepAccountBriefWithSession, resolveMeetingPrepBriefAccount, projectMeetingPrepBrief } from "./meeting-prep-account-brief.mjs";
+import { MeetingPrepAccountBriefJobs, buildMeetingPrepCaseAccountScopeSql, readMeetingPrepAccountBriefWithSession, resolveMeetingPrepBriefAccount, projectMeetingPrepBrief, readNamedMeetingPrepAccountWithSession, NAMED_MEETING_PREP_SCOPE } from "./meeting-prep-account-brief.mjs";
 import { ManagerAccountSearches, verifyManagerSelectedAccountWithSession, verifyManagerReadOnlySession } from './manager-account-search.mjs';
 import { nativeGmailSignatureHandling } from './gmail-native-signature.mjs';
 import { SelectedCallEvidenceJobs, readSelectedCallEvidenceWithSession } from "./meeting-prep-selected-call-evidence.mjs";
 import { bindMeetingPrepDraftInput } from "./meeting-prep-draft-binding.mjs";
+import { buildMeetingPrepRecommendationReview, buildMeetingPrepSelectedCallDisplay, meetingPrepRecommendationCatalog, MEETING_PREP_RECOMMENDATION_ROWS_SCHEMA } from "./meeting-prep-recommendation-review.mjs";
+import { CALL_FINDINGS_SCHEMA, validateCallReviewFindings } from "./meeting-prep-evidence-review.mjs";
 import { prepareMeetingPrepDraftReview, recommendationRefs, reopenMeetingPrepRecommendationReview, meetingPrepDraftReviewPrompt } from "./meeting-prep-draft-review.mjs";
 import { nativeBuildRequirements, validateMeetingPrepMasterPreflight } from "./meeting-prep-native-preflight.mjs";
 import { assembleApprovedMeetingPrepInput } from "./meeting-prep-build-contract.mjs";
 import { buildAccountIntelligenceDisplay, ACCOUNT_BRIEF_DISPLAY_FOCUS_SCHEMA, ACCOUNT_BRIEF_DISPLAY_DETAILS_SCHEMA } from "./account-intelligence-display.mjs";
 import { accountBriefChartResult } from "./account-brief-chart-delivery.mjs";
+import { SharedPresentationReviews, sharedPresentationTools } from "./shared-presentations.mjs";
+import {SharedPresentationCallContexts,sharedCallContextTool} from "./shared-presentation-call-context.mjs";
+import { SharedPresentationEmailContexts, readSharedEmailContactScope, sharedPresentationEmailTools } from "./shared-presentation-email-context.mjs";
 import { TemporaryAccountBriefChartFiles } from "./account-brief-chart-files.mjs";
 import { renewalRunDigest, createRenewalDraftHandoff, completeRenewalConversationRecord } from "./renewal-completion.mjs";
+import { AccountTimelineReads } from "./account-timeline.mjs";
+import { NamedAccountPilot, exactAccountAuthoritySql } from "./named-account-pilot.mjs";
+import { createRenewalGainsightPilot, renewalGainsightPilotStatus, acceptRenewalGainsightResult, recheckRenewalGainsightTimeline } from "./renewal-native-gainsight.mjs";
+import { renewalBeaconOffer, startRenewalBeaconCheck, renewalBeaconStatus, acceptRenewalBeaconResult } from "./renewal-native-beacon.mjs";
 import { beginRenewalNativePreflight, renewalNativeLayoutRequest, bindRenewalNativePreflight, assertRenewalNativePreflight } from "./renewal-native-preflight.mjs";
 import { assessLoadedPackageVersion, recordWorkflowOutcome, summarizeWorkflowReadiness } from "./workflow-readiness.mjs";
 import { expectedReleaseComponents, assertRendererCompatibility } from "./release-compatibility.mjs";
@@ -114,10 +125,10 @@ import {
 } from "./renewal-conversation-renderer.mjs";
 import {
   RENEWAL_CONVERSATION_REVIEW_GATES,
+  authorizeRenewalDraft,
   addRenewalCsmContext,
   buildRenewalDeckContent,
   buildRenewalConversationBrief,
-  isRenewalCta,
   renewalCtaDeadlineStatus,
   readRenewalConversationEvidenceWithSession,
   renewalPreparationChoice,
@@ -136,8 +147,8 @@ import {
   signatureTestDraft,
 } from "./signature-profile.mjs";
 import { buildSetupWizardStatus, resumeSetupWizard, startSetupWizard } from "./setup-wizard.mjs";
-import { DEPENDENCIES, buildDependencyChecklist, SetupDependencyInstallations } from './setup-dependencies.mjs';
-import { buildOutreachPack } from "./outreach-pack.mjs";
+import { DEPENDENCIES, buildDependencyChecklist, mergeDependencyObservations, SetupDependencyInstallations } from './setup-dependencies.mjs';
+import { buildOutreachPack, OUTREACH_CHAT_PREVIEW } from "./outreach-pack.mjs";
 import { bindNativeOutreachEvidence } from "./outreach-evidence-context.mjs";
 import { invokeAppsScriptRenderer, probeAppsScriptRenderer } from "./renderer-client.mjs";
 import { assertReferenceLockedRendererRequest } from "./reference-locked-renderer.mjs";
@@ -192,11 +203,16 @@ const activeSetupInstallations = new SetupDependencyInstallations({ directory: p
   inspect: () => inspectSnowflakeSetup(snowflakeSetupOptions()) });
 let activeDependencyObservations = [];
 
-function dependencyChecklist({ workflow = 'all', observations = activeDependencyObservations } = {}) {
+function dependencyChecklist({ workflow = 'all', observations = [] } = {}) {
   const runtime = loadRuntime();
-  const result = buildDependencyChecklist({ workflow, observations,
-    snowflake: runtime.credentialState.mode === 'limited_beta' ? inspectSnowflakeSetup(snowflakeSetupOptions()) : null });
-  activeDependencyObservations = observations;
+  const updated = mergeDependencyObservations(activeDependencyObservations, observations);
+  const result = buildDependencyChecklist({
+    workflow,
+    observations: updated,
+    snowflake: pendingSnowflakePrerequisites(runtime),
+    snowflakeConnection: runtime.credentialState.mode === 'limited_beta' ? runtime.credentialState.snowflake : null,
+  });
+  activeDependencyObservations = updated;
   return result;
 }
 const ownerSetupWizardPath = path.join(ownerPrivateConfigDir, "setup-wizard.json");
@@ -240,14 +256,56 @@ const activeBulkContactResearch = new Map();
 const activeOutreachRecipientHandoffs = new OutreachRecipientHandoffs();
 const activeJourneyASnowflakeSessions = new Map();
 const activeRenewalConversationRuns = new Map();
+const activeAccountTimelineReads = new AccountTimelineReads();
 const activeMeetingPrepCallSelections = new Map();
 const activeMeetingPrepSelectedCalls = new Map();
 const activeMeetingPrepCallReviewContexts = new Map();
+const activeMeetingPrepCtaSelections = new Map();
 const activeMeetingPrepBriefCases = new Map();
 const activeMeetingPrepCallLookups = new MeetingPrepCallLookupJobs();
 const activeConvergeMeetingPrep = new ConvergeMeetingPrepBridge();
 const activeNativeRenewalSources = new NativeRenewalSourceBridge();
 const activeMeetingPrepAccountBriefs = new MeetingPrepAccountBriefJobs();
+const allSharedPresentationTools=[...sharedPresentationTools,...sharedPresentationEmailTools,sharedCallContextTool];
+const sharedPresentationToolNames = new Set(allSharedPresentationTools.map(tool=>tool.name));
+const activeSharedEmailContexts=new SharedPresentationEmailContexts({
+  readBrief:scope=>activeMeetingPrepAccountBriefs.poll(scope),
+  readScope:async({brief})=>{
+    const runtime=requirePortfolioAnalyticsReady().runtime;
+    validateRealBetaRuntime({credentialState:runtime.limitedBetaRuntime,manifest:runtime.manifest});
+    const policy=readJson(sourceConnectionPolicyPath).snowflake,session=new PersistentSnowflakeSession({connectionName:policy.connection_name});
+    try{return await readSharedEmailContactScope({brief,session,managerAuthority:brief.account_scope==='manager_selected_account'?managerAuthority(runtime):null});}
+    finally{session.close();}
+  },
+});
+const activeSharedCallContexts=new SharedPresentationCallContexts({
+  readBrief:scope=>activeMeetingPrepAccountBriefs.poll(scope),
+  readEvidence:({ownerRef,caseId})=>{
+    pruneJourneyARuntimeState();
+    const {runtime}=requirePortfolioAnalyticsReady(),record=readCase(caseId);
+    const context=activeMeetingPrepCallReviewContexts.get(caseId);
+    return {record,packageVersion:runtime.manifest.package_version,
+      available:context?.ownerRef===ownerRef&&context.digest===record.derived_evidence?.digest,
+      expiresAt:context?.expiresAt||0};
+  },
+});
+const activeSharedPresentations = new SharedPresentationReviews({
+  readBrief: ({ownerRef,ref}) => {
+    const result=activeMeetingPrepAccountBriefs.poll({ownerRef,ref});
+    const receipt=result.account_intelligence_receipt;
+    if(receipt) {
+      const latest=activeMeetingPrepAccountBriefs.matchingReceipt({ownerRef,accountRefDigest:receipt.account_ref_digest});
+      if(latest && latest.content_digest!==receipt.content_digest)throw new BetaError('SHARED_SOURCE_CHANGED','A newer account brief is available. Use that source version for this deck.');
+    }
+    const emailContext=activeSharedEmailContexts.result({ownerRef,briefRef:ref});
+    const callContext=activeSharedCallContexts.result({ownerRef,briefRef:ref});
+    return {...result,...(emailContext?{shared_email_context:emailContext}:{}),...(callContext?{shared_call_context:callContext}:{})};
+  },
+  briefExpiry:scope=>activeMeetingPrepAccountBriefs.chartExpiry(scope),
+  currentReceipt:scope=>activeMeetingPrepAccountBriefs.matchingReceipt(scope),
+  auditDir:path.join(ownerPrivateConfigDir,'shared-presentation-jobs'),
+});
+process.once('exit',()=>activeSharedPresentations.close());
 const activeManagerAccountSearches = new ManagerAccountSearches();
 const temporaryAccountBriefChartFiles = new TemporaryAccountBriefChartFiles();
 const activeSelectedCallEvidence = new SelectedCallEvidenceJobs();
@@ -303,6 +361,9 @@ function pruneJourneyARuntimeState(nowMs = Date.now()) {
   }
   for (const [key, value] of activeMeetingPrepSelectedCalls) {
     if (value.expiresAt <= nowMs) activeMeetingPrepSelectedCalls.delete(key);
+  }
+  for (const [key, value] of activeMeetingPrepCtaSelections) {
+    if (value.expiresAt <= nowMs) activeMeetingPrepCtaSelections.delete(key);
   }
   for (const [key, value] of activeMeetingPrepCallReviewContexts) {
     if (value.expiresAt <= nowMs) activeMeetingPrepCallReviewContexts.delete(key);
@@ -397,9 +458,81 @@ function consumeMeetingPrepCallSelection({ selectionRef, testerId }) {
 function renewalRunFor({ caseId, runId, testerId }) {
   const run = activeRenewalConversationRuns.get(runId);
   if (!run || run.expiresAt <= Date.now() || run.caseId !== caseId || run.testerId !== testerId) {
-    throw new BetaError("RENEWAL_EVIDENCE_RUN_EXPIRED", "The renewal evidence is no longer available. Select the renewal CTA again; no customer data was saved.");
+    throw new BetaError("RENEWAL_EVIDENCE_RUN_EXPIRED", "The renewal evidence is no longer available. Select the account or task again. No customer data was saved.");
   }
   return run;
+}
+
+// Optional reads must never change whether the account workflow completes.
+function startAccountTimeline(scope) {
+  try {
+    return activeAccountTimelineReads.start(scope);
+  } catch (error) {
+    if (!(error instanceof BetaError)) throw error;
+    return null;
+  }
+}
+
+function accountTimelineMetadata(ownerRef, ref, includeRequests = false) {
+  if (!ref) return {};
+  try {
+    return { account_timeline: activeAccountTimelineReads.status({ ownerRef, ref, includeRequests }) };
+  } catch (error) {
+    if (!(error instanceof BetaError)) throw error;
+    return {};
+  }
+}
+
+async function resolveInBookTimelineAccount(sql, { expectedName, expectedId } = {}) {
+  const policy = readJson(sourceConnectionPolicyPath).snowflake;
+  const session = new PersistentSnowflakeSession({ connectionName: policy.connection_name });
+  try {
+    const rows = await session.query(sql, { timeoutMs: 25_000 });
+    const match = resolveMeetingPrepBriefAccount(rows);
+    if (match.status !== "selected" || (expectedId && match.accountId !== expectedId)) return null;
+    const row = rows.find(item => (item.ACCOUNT_ID ?? item.account_id) === match.accountId);
+    const accountName = row?.ACCOUNT_NAME ?? row?.account_name;
+    if (typeof accountName !== "string" || (expectedName && accountName.trim().toUpperCase() !== expectedName.toUpperCase())) return null;
+    return { accountId: match.accountId, accountName };
+  } finally {
+    session.close();
+  }
+}
+
+function meetingOutreachAccountSelection(ref, runtime) {
+  const selection = activeMeetingPrepAccountBriefs.outreachSelection({ ref, ownerRef: runtime.testerId });
+  if (!selection) return null;
+  const binding = activeMeetingPrepBriefCases.get(ref);
+  if (!binding) return selection;
+  const digest = crypto.createHash("sha256").update("account:" + selection.accountId).digest("hex");
+  try {
+    return currentMeetingPrepBriefCase(binding.caseId, runtime).account_ref_digest === digest ? selection : null;
+  } catch (error) {
+    if (!(error instanceof BetaError)) throw error;
+    return null;
+  }
+}
+
+function meetingOutreachSelectionMetadata(ref, runtime) {
+  const selection = meetingOutreachAccountSelection(ref, runtime);
+  return selection ? {
+    outreach_account_selection: { status: "verified", account_display_name: selection.accountName, account_brief_ref: ref },
+  } : {};
+}
+
+function renewalNativeConnectorState(run, { includeRequests = false } = {}) {
+  const pilot = run.nativeConnectorPilot;
+  if (!pilot || pilot.revision !== run.revision) return null;
+  const { native_requests, ...gainsight } = pilot.gainsight ? renewalGainsightPilotStatus(pilot.gainsight) : {
+    native_requests: [],
+    timeline: { state: "unavailable", rows: [], reason: "Gainsight could not verify the selected renewal scope." },
+    cta_comparison: { state: pilot.timelineOnly ? "not_requested" : "unavailable", fields: [] },
+  };
+  const { native_request, ...beacon } = renewalBeaconStatus(pilot);
+  const offer = !pilot.timelineOnly && run.evidence && beacon.status === "not_started"
+    ? renewalBeaconOffer({ evidence: run.evidence, accountName: pilot.accountName }) : null;
+  return { revision: run.revision, gainsight, beacon, ...(offer ? { beacon_offer: offer } : {}),
+    ...(includeRequests ? { native_requests: [...(native_requests || []), ...(native_request ? [native_request] : [])] } : {}) };
 }
 
 function activeRenewalRunForCase({ caseId, testerId }) {
@@ -434,7 +567,7 @@ function renewalCsmEvidence(run, displayFocus = null, displayDetails = null) {
     frozen_deck_content: run.deckContent || null,
     execution_receipt: run.executionReceipt,
     review_window: renewalReviewWindow(run),
-    account_brief_display: buildAccountIntelligenceDisplay(run.evidence.review_package.shared_account_intelligence, { displayFocus, displayDetails }),
+    account_brief_display: buildAccountIntelligenceDisplay(run.evidence.review_package.shared_account_intelligence, { displayFocus, displayDetails, scopeWarning: run.scopeWarning }),
     default_presentation: "Show account_brief_display.markdown as the one concise CSM brief. Deliver available charts and the short data limits. Detailed monthly values and source definitions are available on request; do not rewrite the brief as bullets.",
   };
 }
@@ -446,7 +579,7 @@ function renewalReviewWindow(run) {
     expires_at: new Date(run.expiresAt).toISOString(),
     remaining_seconds: Math.max(0, Math.ceil((run.expiresAt - Date.now()) / 1000)),
     extends_on_activity: false,
-    after_expiry: "Repeat the governed CTA and account reads. Expired evidence and wording cannot be recovered from saved receipts.",
+    after_expiry: "Repeat the verified account read and any requested task lookup. Expired evidence and wording cannot be recovered from saved receipts.",
   };
 }
 
@@ -526,8 +659,10 @@ function snowflakeSetupOptions() {
 function pendingSnowflakePrerequisites(runtime) {
   // Invented workflows never inspect the operator's local source configuration.
   // An already verified connection remains governed by its normal live checks.
-  if (runtime.credentialState.mode !== 'limited_beta' || runtime.credentialState.snowflake?.state === 'connected'
-      && runtime.credentialState.snowflake?.read_only_verified === true) return null;
+  const { mode, identity, snowflake } = runtime.credentialState;
+  if (mode !== 'limited_beta' || (identity?.state === 'connected' && identity.verified === true
+      && identity.provider && identity.subject && snowflake?.state === 'connected'
+      && snowflake.read_only_verified === true)) return null;
   return inspectSnowflakeSetup(snowflakeSetupOptions());
 }
 
@@ -539,6 +674,43 @@ function requireSnowflakeSetupApproval() {
     throw new BetaError('SNOWFLAKE_LOCAL_SETUP_NOT_APPROVED', 'This package is not approved for real Snowflake setup. No software, configuration or source permissions were changed.');
   }
   return runtime;
+}
+
+function connectSnowflakeZdp() {
+  requireSnowflakeSetupApproval();
+  const options = snowflakeSetupOptions();
+  const prerequisites = inspectSnowflakeSetup(options);
+  const invalidatePreviousConnection = (failureCode) => {
+    const existing = fs.existsSync(ownerCredentialStatePath) ? readJson(ownerCredentialStatePath) : {};
+    writeCredentialState(ownerCredentialStatePath,
+      { snowflake: { state: "not_connected", read_only_verified: false, failure_code: failureCode } }, existing);
+  };
+  if (prerequisites.state !== "configured") {
+    invalidatePreviousConnection(prerequisites.failure_code || prerequisites.next_action.code);
+    return prerequisites;
+  }
+  let probe;
+  try {
+    const command = resolveSnowflakeCommand(options);
+    if (!command) throw new BetaError("SNOWFLAKE_CLI_NOT_INSTALLED", "The local Snowflake software is missing.", { failure_stage: "cli_start" });
+    probe = probeSnowflakeZdp({
+      connectionName: options.connectionName, approvedReadOnlyRoles: options.approvedReadOnlyRoles, command,
+    });
+  } catch (error) {
+    invalidatePreviousConnection(error instanceof BetaError ? error.code : "SNOWFLAKE_CONNECTION_FAILED");
+    throw error;
+  }
+  const existing = fs.existsSync(ownerCredentialStatePath) ? readJson(ownerCredentialStatePath) : {};
+  writeCredentialState(ownerCredentialStatePath, probe, existing);
+  return {
+    status: probe.snowflake.read_only_verified ? "ready" : "action_required",
+    snowflake_zdp: probe.snowflake,
+    next_action: probe.snowflake.read_only_verified ? null : {
+      code: "VERIFY_READ_ONLY_ZDP_ACCESS",
+      title: "Verify approved read-only access",
+      instruction: "Company sign-in succeeded. Ask the ISMA owner or data support to verify the approved read-only Snowflake role.",
+    },
+  };
 }
 
 function capabilitySetupStatus(workflow) {
@@ -617,7 +789,7 @@ function connectionStatus({ workflow, preparation_mode } = {}) {
   };
   const status = setupStatus({ workflow, preparation_mode });
   if (workflow !== "meeting_prep" || mode === "account_brief") {
-    const snowflake = status.runtime.privateCredentialState?.snowflake || { state: "not_connected", read_only_verified: false };
+    const snowflake = status.runtime.credentialState.snowflake || { state: "not_connected", read_only_verified: false };
     const readiness = publicWorkflowStatus(workflow, status.result.status, mode || undefined);
     const { capabilities, ...setupResult } = status.result;
     return {
@@ -635,7 +807,7 @@ function connectionStatus({ workflow, preparation_mode } = {}) {
   }
   const runtime = loadRuntime();
   const profile = readPresenterProfile(ownerPresenterProfilePath);
-  const snowflake = runtime.privateCredentialState?.snowflake || { state: "not_connected", read_only_verified: false };
+  const snowflake = runtime.credentialState.snowflake || { state: "not_connected", read_only_verified: false };
   const google = runtime.privateCredentialState?.google || { state: "not_connected", private_draft_scope_verified: false };
   const manualRenderer = runtime.privateCredentialState?.manual_renderer || { state: "not_configured" };
   const rendererMode = runtime.limitedBetaRuntime?.renderer_mode || "api_executable";
@@ -698,7 +870,7 @@ async function sharedSourcesHealth(runtime) {
   return activeNativeRenewalSources.health(runtime.testerId);
 }
 
-async function setupWizardStatus(workflow = 'all') {
+async function setupWizardStatus(args) {
   const outreach = capabilitySetupStatus("outreach");
   const runtime = outreach.runtime;
   const presenter = readPresenterProfile(ownerPresenterProfilePath);
@@ -716,12 +888,11 @@ async function setupWizardStatus(workflow = 'all') {
   const sharedSources = await sharedSourcesHealth(runtime);
   return buildSetupWizardStatus({
     core: outreach.result,
-    signature: runtime.signatureProfile,
     salesforce: runtime.privateCredentialState?.salesforce_cli || { state: "not_configured" },
     presenter,
     renderer,
     sharedSources,
-    dependencyChecklist: dependencyChecklist({ workflow }),
+    dependencyChecklist: dependencyChecklist(args),
   });
 }
 
@@ -774,6 +945,64 @@ function managerAuthority(runtime) {
     connectionName: policy.connection_name, approvedReadOnlyRoles: policy.approved_read_only_roles };
 }
 
+function namedMeetingPrepAuthority(runtime, policy) {
+  return { identitySubject: runtime.credentialState.identity?.subject,
+    connectionName: policy.connection_name, approvedReadOnlyRoles: policy.approved_read_only_roles };
+}
+
+// Resolve a single explicit account without changing the saved book, queue or role.
+async function requestedWork(record, runtime, args) {
+  const policy = readJson(sourceConnectionPolicyPath).snowflake;
+  const session = journeyASnowflakeSession(record.case_id, policy.connection_name);
+  const account = await readNamedMeetingPrepAccountWithSession({
+    session, accountName: args.account_name, authority: namedMeetingPrepAuthority(runtime, policy), timeoutMs: 25_000,
+  });
+  if (account.status !== "selected") return account;
+  const scopeWarning = account.account_scope === NAMED_MEETING_PREP_SCOPE ? OUTSIDE_NOTE : null;
+  if (scopeWarning && args.allow_outside_book !== true) {
+    return { status: "outside_book", scope_warning: "The account was not verified in your assigned book.",
+      next_action: "This account was not verified in your book. For coverage or an escalation, request this one account outside your book." };
+  }
+  const accountRefDigest = crypto.createHash("sha256").update("account:" + account.accountId).digest("hex");
+  if (record.journey_state?.account_ref_digest && record.journey_state.account_ref_digest !== accountRefDigest) {
+    throw new BetaError("CROSS_JOURNEY_ACCOUNT_MISMATCH", "This case belongs to another account. Use a separate case.");
+  }
+  const task = args.cta_request === undefined ? null
+    : await readRequestedCta({session, accountId: account.accountId, request: args.cta_request});
+  if (task && task.status !== "selected") return {...task, scope_warning: scopeWarning};
+  const item = task?.selectedCta;
+  return { ...account, scopeWarning, accountRefDigest, selectedCta: item ?? null, workItemRef: task?.work_item_ref,
+    priority: item?.priority ?? null, ctaTitle: item?.title ?? null, ctaStatus: item?.status ?? null,
+    createdAt: item?.created_at ?? null, ctaDueAt: item?.due_at ?? null,
+    actionDeadline: item?.action_deadline ?? null, monitorLink: item?.monitor_link ?? null };
+}
+
+function choiceForSelection(selection, explicitlyRequested) {
+  return renewalPreparationChoice({priority: selection.priority, cta_title: selection.ctaTitle,
+    cta_status: selection.ctaStatus, cta_status_is_open: selection.open},
+    { explicitlyRequested: explicitlyRequested === true });
+}
+
+function retainMeetingPrepCta(key, testerId, selection) {
+  const cached = { ...selection, testerId, expiresAt: Date.now() + JOURNEY_A_RUNTIME_SELECTION_TTL_MS };
+  activeMeetingPrepCtaSelections.set(key, cached);
+  const timer = setTimeout(() => {
+    if (activeMeetingPrepCtaSelections.get(key) === cached) activeMeetingPrepCtaSelections.delete(key);
+  }, JOURNEY_A_RUNTIME_SELECTION_TTL_MS);
+  timer.unref();
+}
+
+function ownedMeetingPrepCtaSelection(input, runtime) {
+  if (!input) return null;
+  pruneJourneyARuntimeState();
+  const key = queueSelectionKey(input.case_id, input.work_item_ref);
+  const selection = activeMeetingPrepCtaSelections.get(key);
+  if (!selection || selection.testerId !== runtime.testerId) {
+    throw new BetaError("MEETING_PREP_CTA_SELECTION_EXPIRED", "Read your owned CTA queue again and choose the work item, including moved-account alerts.");
+  }
+  return selection;
+}
+
 function managerSelection(args, runtime) {
   if (!args.manager_account_selection_ref) return null;
   managerAuthority(runtime);
@@ -800,7 +1029,7 @@ function currentMeetingPrepBriefCase(caseId, runtime) {
     throw new BetaError("CASE_VERSION_MISMATCH", "The case was created with a different approved package.");
   }
   if (record.case_kind !== "real_authorized" || !record.account_ref_digest) {
-    throw new BetaError("MEETING_PREP_ACCOUNT_SCOPE_REQUIRED", "This case has no selected in-book account reference. Start the brief with the account name.");
+    throw new BetaError("MEETING_PREP_ACCOUNT_SCOPE_REQUIRED", "This case has no verified account reference. Start the brief with the account name or owned CTA.");
   }
   return record;
 }
@@ -810,18 +1039,89 @@ function writeCase(record) {
   fs.writeFileSync(casePath(record.case_id), `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
 }
 
+const ACCOUNT_TIMELINE_REF = { type: "string", pattern: "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$" };
+const INCLUDE_ACCOUNT_TIMELINE = { type: "boolean", description: "Start optional Gainsight Timeline dates and activity types for this exact verified account." };
+const timelineRefProperties = { account_timeline_ref: ACCOUNT_TIMELINE_REF };
+const providerReceiptProperties = { ...timelineRefProperties, request_ref: ACCOUNT_TIMELINE_REF, result: { type: "object" } };
+const namedAccountPilot = new NamedAccountPilot();
+const dailyFocusAccountSelections = new Map();
+const DAILY_FOCUS_ACCOUNT_TTL_MS = 5 * 60_000;
+function dailyFocusAccountKey(owner, workItemRef) {
+  return JSON.stringify([owner, workItemRef]);
+}
+const NAMED_ACCOUNT_REF = { type: "string", pattern: "^[0-9a-f-]{36}$" };
+const namedAccountPilotTools = new Set(["beta_start_named_account_pilot", "beta_accept_named_account_pilot"]);
+const accountTimelineTools = [
+  ["beta_start_named_account_pilot", "Verify one explicitly named account for Meeting Prep, Outreach, Renewal Prep, or a single-account follow-up from Daily Focus or Book of Business. Use any current verified account reference first. Run only the issued Gainsight requests and relay actual results. Use the existing lookup if the pilot cannot verify the account.", {
+    account_name: { type: "string", minLength: 1, maxLength: 160 },
+    workflow: { enum: ["meeting_prep", "outreach", "renewal_conversation_brief", "daily_focus", "portfolio_analytics"] },
+    daily_focus_work_item_ref: { type: "string", pattern: "^[a-f0-9]{64}$" },
+  }],
+  ["beta_accept_named_account_pilot", "Return the actual issued Gainsight company result. When verified, pass named_account_ref to the selected workflow with its exact account name, or with the selected CTA for Renewal Prep. For an unavailable source, return result with result:false.", {
+    named_account_ref: NAMED_ACCOUNT_REF, request_ref: NAMED_ACCOUNT_REF, result: { type: "object" },
+  }],
+  ["beta_start_account_timeline", "Start Timeline for one exact current-book account selected by the CSM. Pass its verified named_account_ref if available, including for follow-ups from Daily Focus and Book of Business.", {
+    account_name: { type: "string", minLength: 1, maxLength: 160 },
+    named_account_ref: NAMED_ACCOUNT_REF,
+  }],
+  ["beta_get_account_timeline", "Check the owner-bound Timeline read without waiting. Set recheck_timeline only after the CSM explicitly requests another check. Submit only issued native requests.", {
+    ...timelineRefProperties, recheck_timeline: { type: "boolean" },
+  }],
+  ["beta_accept_account_timeline_result", "Return the actual issued Gainsight result. Timeline rows allow only Gsid, GsCompanyId, ActivityDate and TypeName. Never relay subjects, names or contact details.", {
+    ...providerReceiptProperties, source_status: { enum: ["ok", "unavailable", "sign_in_required", "timed_out", "not_started", "not_authorized"] },
+  }],
+  ["beta_get_account_beacon_offer", "Get the Product Retention question for the verified account after the baseline and only when a commercial term or ARR check is relevant. This does not start Beacon.", timelineRefProperties],
+  ["beta_start_account_beacon_check", "Issue one Product Retention-only Beacon request. Use the exact offered question only after the CSM explicitly requests submission.", {
+    ...timelineRefProperties, question: { type: "string", maxLength: 4000 },
+    explicit_submission_requested: { type: "boolean", const: true },
+  }],
+  ["beta_accept_account_beacon_result", "Return the issued Beacon result with only the run-state fields and final commercial JSON. Do not relay tool traces or unrelated evidence.", {
+    ...providerReceiptProperties, source_status: { enum: ["ok", "unavailable", "sign_in_required", "timed_out", "failed"] },
+  }],
+].map(([name, description, properties]) => ({
+  name, description,
+  inputSchema: { type: "object", properties, required: Object.keys(properties).filter(key => !["result", "recheck_timeline", "daily_focus_work_item_ref"].includes(key) && !(name === "beta_start_account_timeline" && key === "named_account_ref")), additionalProperties: false },
+}));
+const accountTimelineToolNames = new Set(accountTimelineTools.map(tool => tool.name));
+
 const outreachEmailScopeProperties = {
   email_ref: { type: "string", pattern: "^[a-f0-9-]{36}$", description: "Individual email reference from beta_prepare_outreach_email; always pair with email_revision." },
   email_revision: { type: "integer", minimum: 1, description: "This email's wording revision; revision remains the shared case revision." },
 };
+const OWNED_MEETING_PREP_CTA_SCHEMA = {
+  type: "object",
+  properties: {
+    case_id: { type: "string", pattern: "^[0-9a-f-]{36}$" },
+    work_item_ref: { type: "string", pattern: "^[a-f0-9]{64}$" },
+  },
+  required: ["case_id", "work_item_ref"],
+  additionalProperties: false,
+};
+
+const setupChecklistInput = {
+  type: 'object',
+  properties: {
+    workflow: { type: 'string', enum: ['all', 'daily_focus', 'portfolio_analytics', 'outreach', 'meeting_prep', 'renewal_conversation_brief', 'selected_call_deck', 'service_ownership'] },
+    observations: { type: 'array', maxItems: DEPENDENCIES.length, items: { type: 'object', properties: {
+      dependency_id: { type: 'string', enum: DEPENDENCIES.map(item => item.id) },
+      installed: { type: 'boolean' },
+      tools_available: { type: 'boolean' },
+      connection_state: { type: 'string', enum: ['verified', 'not_checked', 'sign_in_needed', 'blocked'] },
+      evidence_source: { type: 'string', enum: ['host_inventory', 'native_probe'] },
+    }, required: ['dependency_id', 'evidence_source'], additionalProperties: false } },
+  },
+  additionalProperties: false,
+};
+
 const tools = [
   {
     name: "beta_setup_status",
-    description: "Check workflow readiness. Meeting preparation defaults to account_brief: read-only source access only, no recording, case, presenter or Slides setup. Use selected_call only for explicitly requested recording-backed preparation. Other workflow requirements are unchanged.",
+    description: "For task startup, set connect_snowflake_if_needed to true. A configured connection that needs verification uses the native check and opens company sign-in if required. Continue the same task when workflow_readiness.can_start is true. Use the default passive check for status-only questions. Meeting preparation defaults to account_brief and uses selected_call for explicit recording analysis.",
     inputSchema: {
       type: "object",
       properties: { workflow: { type: "string", enum: ["daily_focus", "outreach", "portfolio_analytics", "meeting_prep", "renewal_conversation_brief"] },
-        preparation_mode: { type: "string", enum: ["account_brief", "selected_call"], description: "Meeting preparation only. Default account_brief never needs a recording or Slides." } },
+        preparation_mode: { type: "string", enum: ["account_brief", "selected_call"], description: "Meeting preparation only. Default account_brief never needs a recording or Slides." },
+        connect_snowflake_if_needed: { type: "boolean", description: "Set true once when starting a requested task. Verify a configured Snowflake connection and allow company browser sign-in if needed." } },
       required: ["workflow"],
       additionalProperties: false,
     },
@@ -839,15 +1139,8 @@ const tools = [
   },
   {
     name: 'beta_get_dependency_checklist',
-    description: 'Show the complete ISMA dependency checklist before installing anything. Distinguish installed software, exposed tools, actual sign-in checks, missing components, blocked steps and optional dependencies. The host supplies bounded states from real plugin inventory and harmless probes; no credentials or source content. This never grants source permissions or reads customer data.',
-    inputSchema: { type: 'object', properties: {
-      workflow: { type: 'string', enum: ['all', 'daily_focus', 'portfolio_analytics', 'outreach', 'meeting_prep', 'renewal_conversation_brief', 'selected_call_deck', 'service_ownership'] },
-      observations: { type: 'array', maxItems: 10, items: { type: 'object', properties: {
-        dependency_id: { type: 'string', enum: DEPENDENCIES.map(item => item.id) }, installed: { type: 'boolean' }, tools_available: { type: 'boolean' },
-        connection_state: { type: 'string', enum: ['verified', 'not_checked', 'sign_in_needed', 'blocked'] },
-        evidence_source: { type: 'string', enum: ['host_inventory', 'native_probe'] },
-      }, required: ['dependency_id', 'evidence_source'], additionalProperties: false } },
-    }, additionalProperties: false },
+    description: 'Audit ISMA setup. Pass successful native profile checks as observations with evidence_source native_probe, connection_state verified, and tools_available true. Use inventory for installation and tool availability. An unchecked provider needs an agent check. On outreach, Gmail and Drive are optional for research and chat preparation.',
+    inputSchema: setupChecklistInput,
   },
   {
     name: 'beta_install_setup_dependency',
@@ -862,18 +1155,18 @@ const tools = [
   },
   {
     name: "beta_start_setup_wizard",
-    description: "Start the optional one-time setup wizard. It checks only local readiness and never creates a case or reads customer data.",
-    inputSchema: { type: "object", properties: { workflow: { type: 'string', enum: ['all', 'daily_focus', 'portfolio_analytics', 'outreach', 'meeting_prep', 'renewal_conversation_brief', 'selected_call_deck', 'service_ownership'] } }, additionalProperties: false },
+    description: "Start the optional one-time setup wizard. Use beta_setup_status for task startup.",
+    inputSchema: setupChecklistInput,
   },
   {
     name: "beta_setup_wizard_status",
-    description: "Show the private setup wizard's next manual step and all completed steps.",
-    inputSchema: { type: "object", properties: { workflow: { type: 'string', enum: ['all', 'daily_focus', 'portfolio_analytics', 'outreach', 'meeting_prep', 'renewal_conversation_brief', 'selected_call_deck', 'service_ownership'] } }, additionalProperties: false },
+    description: "Show setup progress. Pass actual native connection-check outcomes in observations.",
+    inputSchema: setupChecklistInput,
   },
   {
     name: "beta_resume_setup_wizard",
-    description: "Resume the optional setup wizard after a browser sign-in or another manual step.",
-    inputSchema: { type: "object", properties: { workflow: { type: 'string', enum: ['all', 'daily_focus', 'portfolio_analytics', 'outreach', 'meeting_prep', 'renewal_conversation_brief', 'selected_call_deck', 'service_ownership'] } }, additionalProperties: false },
+    description: "Resume the same setup wizard and apply bounded observations from actual native connection checks.",
+    inputSchema: setupChecklistInput,
   },
   {
     name: "beta_check_shared_sources",
@@ -1019,7 +1312,7 @@ const tools = [
   },
   {
     name: "beta_route_workflow",
-    description: "Route the request. Ordinary meeting preparation defaults to a case-free account_brief with recent-call summaries, not a recording search. Use selected_call only when the CSM explicitly asks to analyze a recording. An upcoming meeting date is not a recording-search date.",
+    description: "Route the requested work that needs source or case tools. Write and revise chat drafts directly from available context. For a named outreach account that needs research, follow the route’s account registration step. Ordinary meeting preparation defaults to a case-free account brief with recent calls. Use selected_call for explicit recording analysis.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1052,11 +1345,12 @@ const tools = [
   },
   {
     name: "beta_start_converge_call_lookup",
-    description: "Resolve one named in-book account or an exact manager search selection, then return the scoped request for the approved native Converge MCP. Poll beta_continue_meeting_prep_call_lookup while account resolution runs. No CTA or transcript safety questionnaire is required.",
+    description: "Resolve one named account, verified manager selection or owned CTA under the signed-in user's existing access, then return the scoped call lookup for Converge. Poll beta_continue_meeting_prep_call_lookup while account resolution runs.",
     inputSchema: {
       type: "object", properties: {
         account_name: { type: "string", minLength: 1, maxLength: 160 },
         manager_account_selection_ref: { type: 'string', pattern: '^[0-9a-f-]{36}$' },
+        owned_cta_selection: OWNED_MEETING_PREP_CTA_SCHEMA,
         start_date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
         end_date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
         query: { type: "string", minLength: 1, maxLength: 500, description: "Optional keywords; searches summaries lexically, not transcripts or semantic meaning." },
@@ -1086,7 +1380,7 @@ const tools = [
   },
   {
     name: "beta_bind_converge_call_evidence",
-    description: "Bind digests of the executed native full-call result and paraphrased findings to the selected case/account. Source status and linked account IDs come from the tool response, not user attestations. Never pass raw transcript text. This records evidence, not any CSM review approval.",
+    description: "Bind paraphrased findings from the native selected call to this case and account. Use the native result for source status, linked accounts and result digest. Supply every relevant finding. Findings stay in temporary local memory only. Never pass raw transcript content.",
     inputSchema: {
       type: "object", properties: {
         case_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, revision: { type: "integer", minimum: 1 },
@@ -1094,10 +1388,12 @@ const tools = [
         source_status: { type: "string", enum: ["transcript_available", "transcript_missing", "not_found", "source_failed"] },
         linked_account_ids: { type: "array", maxItems: 500, items: { type: "string", pattern: "^001[A-Za-z0-9]{15}$" } },
         source_result_digest: { type: "string", pattern: "^[a-f0-9]{64}$" },
-        evidence_digest: { type: "string", pattern: "^[a-f0-9]{64}$" },
-        finding_count: { type: "integer", minimum: 0, maximum: 500 },
+        findings: CALL_FINDINGS_SCHEMA,
         warning_codes: { type: "array", maxItems: 100, items: { type: "string", pattern: "^[A-Z][A-Z0-9_]{2,63}$" } },
-      }, required: ["case_id", "revision", "call_read_ref", "source_status", "linked_account_ids", "source_result_digest", "evidence_digest", "finding_count"], additionalProperties: false,
+      }, required: ["case_id", "revision", "call_read_ref", "source_status", "linked_account_ids", "source_result_digest"],
+      if: { properties: { source_status: { const: "transcript_available" } } },
+      then: { required: ["findings"] },
+      additionalProperties: false,
     },
   },
   {
@@ -1155,14 +1451,18 @@ const tools = [
   },
   {
     name: "beta_start_meeting_prep_account_brief",
-    description: "Start the full read-only account brief. Use exactly one active case, in-book account name or opaque manager account selection. Manager selections are rechecked under the signed-in user's actual read-only role. No CTA or transcript is required.",
+    description: "Start the full read-only account brief. For a named CTA use account_name plus cta_request, even without a prior queue. Use exactly one active case, account name, verified manager selection, or owned CTA selection. Named accounts can be outside the current book when visible to the signed-in user's approved source role.",
     inputSchema: {
       type: "object",
       properties: {
         case_id: { type: "string", pattern: "^[0-9a-f-]{36}$" },
         account_name: { type: "string", minLength: 1, maxLength: 160 },
+        named_account_ref: { type: "string", pattern: "^[0-9a-f-]{36}$" },
         manager_account_selection_ref: { type: 'string', pattern: '^[0-9a-f-]{36}$' },
+        owned_cta_selection: OWNED_MEETING_PREP_CTA_SCHEMA,
+        cta_request: CTA_REQUEST,
         refresh_requested_by_csm: { type: "boolean" },
+        include_account_timeline: INCLUDE_ACCOUNT_TIMELINE,
       },
       additionalProperties: false,
     },
@@ -1189,6 +1489,14 @@ const tools = [
     inputSchema: { type: "object", properties: {
       account_brief_ref: { type: "string", pattern: "^[A-Za-z0-9_-]{24}$" },
     }, required: ["account_brief_ref"], additionalProperties: false },
+  },
+  {
+    name: "beta_get_meeting_prep_evidence_review",
+    description: "Get the complete bound account brief and selected-call findings as review tables. Show the first text block verbatim in your reply before asking for evidence approval. A later explicit human approval must use the review_digest from this result.",
+    inputSchema: { type: "object", properties: {
+      case_id: { type: "string", pattern: "^[0-9a-f-]{36}$" },
+      revision: { type: "integer", minimum: 1 },
+    }, required: ["case_id", "revision"], additionalProperties: false },
   },
   {
     name: "beta_get_account_brief_chart",
@@ -1276,7 +1584,7 @@ const tools = [
   },
   {
     name: "beta_create_authorized_journey_a_case",
-    description: "Create a read-only, draft-only Account Prioritization and Outreach case for the authenticated CSM after a direct CSM request. It does not require repeated consent fields.",
+    description: "Create a read-only, draft-only outreach case after a direct request. Reuse an existing case during the same task. For a named account, call beta_register_selected_account with account_name first.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1316,7 +1624,7 @@ const tools = [
   },
   {
     name: "beta_read_owned_cta_queue",
-    description: "Read one current, read-only CTA queue for this signed-in CSM. It shows only CTAs the CSM owns for accounts in their book, plus separate moved-account ownership warnings. For an unfiltered request, return the queue_display_table verbatim: it includes every returned CTA as rows in groups P0, P1, P2, P3, P4, then other open CTAs. Never collapse a group into a semicolon-separated paragraph, an ‘and others’ summary, a newest-items preview, or a New/P0-only subset.",
+    description: "Use for an owned CTA queue or prioritization request. For named-account outreach use beta_register_selected_account. Read the queue once and return the full queue_display_table verbatim for an unfiltered request. It includes all returned CTAs in groups P0–P4 and other open CTAs, plus separate ownership warnings. Report a failed or timed-out read once.",
     inputSchema: {
       type: "object",
       properties: { case_id: { type: "string" } },
@@ -1644,15 +1952,19 @@ const tools = [
   },
   {
     name: "beta_register_selected_account",
-    description: "Register one account selected from any approved, read-only in-book query. The runtime account ID is transient, is never written to the case, and lets account research continue without a CTA.",
+    description: "Register one account for Outreach with the current case_id and account_name. If Meeting Prep supplied outreach_account_selection for this exact account in the current conversation, also pass its account_brief_ref to reuse that verified in-book identity. For coverage or escalation use account_name and allow_outside_book. For a requested CTA use cta_request on that account. Otherwise resolve the name in your book. Continue with the returned account_selection_ref. Existing verified runtime-ID handoffs remain supported.",
     inputSchema: {
       type: "object",
       properties: {
         case_id: { type: "string" },
+        account_name: { type: "string", minLength: 1, maxLength: 160 },
+        named_account_ref: { type: "string", pattern: "^[0-9a-f-]{36}$" },
+        cta_request: CTA_REQUEST, allow_outside_book: OUTSIDE_BOOK,
+        account_brief_ref: { type: "string", pattern: "^[A-Za-z0-9_-]{24}$" },
         account_runtime_id: { type: "string", pattern: "^001[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
         selection_origin: { type: "string", enum: ["portfolio_query", "account_question", "handoff"] },
       },
-      required: ["case_id", "account_runtime_id", "selection_origin"],
+      required: ["case_id"],
       additionalProperties: false,
     },
   },
@@ -1666,6 +1978,7 @@ const tools = [
         work_item_ref: { type: "string", pattern: "^[a-f0-9]{64}$" },
         account_selection_ref: { type: "string", pattern: "^[0-9a-f-]{36}$" },
         manager_account_selection_ref: { type: 'string', pattern: '^[0-9a-f-]{36}$' },
+        include_account_timeline: INCLUDE_ACCOUNT_TIMELINE,
       },
       required: ["case_id"],
       additionalProperties: false,
@@ -1702,12 +2015,13 @@ const tools = [
   },
   {
     name: "beta_continue_journey_a_contact_evidence",
-    description: "Automatically continue the same selected-account evidence run. Background account context, Salesforce activity and 180-day Gong metadata use serial statements capped at 120 seconds, a five-minute first pass and one five-minute timeout recovery. Report source_progress about every 20 seconds while running; return the finished state and gaps when complete. Existing metrics and contact rejection reasons stay visible. Read-only; no new account selection or approval is required.",
+    description: "Continue the same selected-account evidence run. Use preview_context_only when drafting in chat needs the account facts from this run. That returns the available cached facts immediately, without starting or waiting for reads, selecting a recipient or changing reviews. For full research, surface source_progress while running and report gaps when complete.",
     inputSchema: {
       type: "object",
       properties: {
         case_id: { type: "string" },
         contact_evidence_run_id: { type: "string", pattern: "^[0-9a-f-]{36}$" },
+        preview_context_only: { type: "boolean", description: "Return only the available evidence for chat wording. Use the existing chat when it already has enough context." },
       },
       required: ["case_id", "contact_evidence_run_id"],
       additionalProperties: false,
@@ -1715,7 +2029,7 @@ const tools = [
   },
   {
     name: "beta_get_renewal_preparation_options",
-    description: "For a selected P0–P4 renewal CTA, return the choice between the focused Renewal Conversation Brief and the existing full customer plan. An explicit Renewal Conversation Brief request can start the focused option directly.",
+    description: "Suggest the renewal option for any open renewal CTA, including future or missing dates. Never infer a renewal from priority alone. Return the choice between the focused Renewal Conversation Brief and the existing full customer plan. An explicit Renewal Conversation Brief request can start the focused option directly.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1723,20 +2037,61 @@ const tools = [
         work_item_ref: { type: "string", pattern: "^[a-f0-9]{64}$" },
         explicitly_requested: { type: "boolean", default: false },
       },
-      required: ["case_id", "work_item_ref"],
+      required: ["case_id"],
       additionalProperties: false,
     },
   },
   {
     name: "beta_prepare_renewal_conversation_brief",
-    description: "Start one managed renewal-evidence run for a selected P0–P4 renewal CTA. Immediately execute its continuation_request through beta_continue_renewal_preparation until it returns the complete prepared answer; do not ask the CSM for another prompt. It returns AccountIntelligenceCoreV1: the shared CSM account brief used by renewal and full planning, with every unavailable field stated explicitly. It includes CTA, Gainsight account context, profile, entitlement/adoption, team/setup, tech stack, support trends, and a non-blocking 180-day account-level Gong metadata digest. It never runs contact research, Gmail, Salesforce activity, transcript processing, QBR Express, raw CLI tools, or toolkit reports.",
+    description: "For an explicit renewal brief or deck set explicitly_requested true. Supply account_name without requiring a CTA, optionally cta_request for a specific task, or one work_item_ref of any type. Use allow_outside_book for requested coverage. Keep the existing review gates. Immediately execute its continuation_request through beta_continue_renewal_preparation until it returns the complete prepared answer; do not ask the CSM for another prompt. It returns AccountIntelligenceCoreV1: the shared CSM account brief used by renewal and full planning, with every unavailable field stated explicitly. It includes CTA, Gainsight account context, profile, entitlement/adoption, team/setup, tech stack, support trends, and a non-blocking 180-day account-level Gong metadata digest. It never runs contact research, Gmail, Salesforce activity, transcript processing, QBR Express, raw CLI tools, or toolkit reports.",
     inputSchema: {
       type: "object",
-      properties: { case_id: { type: "string" }, work_item_ref: { type: "string", pattern: "^[a-f0-9]{64}$" } },
-      required: ["case_id", "work_item_ref"],
+      properties: {
+        case_id: { type: "string" },
+        work_item_ref: { type: "string", pattern: "^[a-f0-9]{64}$" },
+        named_account_ref: NAMED_ACCOUNT_REF,
+        account_name: { type: "string", minLength: 1, maxLength: 160 },
+        cta_request: CTA_REQUEST, allow_outside_book: OUTSIDE_BOOK,
+        explicitly_requested: {type:"boolean", default:false},
+        include_account_timeline: INCLUDE_ACCOUNT_TIMELINE,
+        native_connector_pilot: { type: "boolean", default: false, description: "Enable only for an explicitly requested read-only renewal connector pilot." },
+        native_pilot_timeline_only: { type: "boolean", default: false, description: "Restrict the opted-in pilot to dates and activity types from Gainsight Timeline." },
+      },
+      required: ["case_id"],
       additionalProperties: false,
     },
   },
+  ...[
+    {
+      name: "beta_get_renewal_native_connector_pilot",
+      description: "Inspect the explicitly enabled renewal connector pilot. Set recheck_timeline only after the CSM explicitly requests another Timeline check. Use the same renewal case and revision.",
+      properties: { recheck_timeline: { type: "boolean", default: false } }
+    },
+    {
+      name: "beta_accept_renewal_native_connector_result",
+      description: "Return the actual result of one issued Gainsight or Beacon read, or its specific failure. Use the original request reference. Do not compose, repair or substitute provider evidence.",
+      properties: {
+        provider: { type: "string", enum: ["gainsight", "beacon"] },
+        request_ref: { type: "string", maxLength: 100 },
+        source_status: { type: "string", enum: ["ok", "unavailable", "sign_in_required", "timed_out", "failed", "not_started", "not_authorized"] },
+        result: { type: "object" },
+      },
+      required: ["provider", "request_ref", "source_status"]
+    },
+    {
+      name: "beta_start_renewal_beacon_check",
+      description: "Start the relevant optional Beacon commercial check after the brief. Call only if the CSM explicitly submits the exact offered question. Return the native request and poll the same provider run after submission.",
+      properties: { question: { type: "string", maxLength: 3500 } },
+      required: ["question"]
+    },
+  ].map(({ name, description, properties, required }) => ({
+    name, description, inputSchema: { type: "object", properties: {
+      case_id: { type: "string" },
+      renewal_conversation_run_id: { type: "string", pattern: "^[0-9a-f-]{36}$" },
+      revision: { type: "integer", minimum: 1 },
+      ...properties,
+    }, required: ["case_id", "renewal_conversation_run_id", "revision", ...(required || [])], additionalProperties: false }
+  })),
   {
     name: "beta_continue_renewal_preparation",
     description: "Default renewal continuation: wait on the existing selected-account read and return the complete approved brief, all customer-content candidates, authorized temporary chart Markdown and one next action. Never restart sources, create a draft or record approvals. Copy its first text block verbatim as the answer, including the opening note, headings, capitalization, punctuation and next action. Do not polish, restyle or append another chart offer or selection request; only the existing recent-call Summary/Next steps cells may be paraphrased from the same cached notes.",
@@ -1862,7 +2217,7 @@ const tools = [
   },
   {
     name: "beta_record_renewal_conversation_approval",
-    description: "Record the next lightweight review gate for a Renewal Conversation Brief: identity, evidence, renewal hypotheses, then customer content.",
+    description: "Compatibility path for a CSM who explicitly requests separate reviews. The default is one combined approve-and-create decision through beta_render_renewal_conversation_brief. Do not ask separate identity, evidence, hypothesis or wording questions.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1876,10 +2231,15 @@ const tools = [
   },
   {
     name: "beta_render_renewal_conversation_brief",
-    description: "After review and explicit authorization, create exactly three private native Google Slides as a Renewal Conversation Brief. It never creates PPTX, exports, shares, sends, or changes CRM data.",
+    description: "After the complete brief and exact slide wording are displayed, one explicit approve-and-create decision authorizes their review and one private renewal deck. Set reviewed_content_approved and private_draft_authorized true with the displayed reviewed_content_digest; do not ask for separate identity, evidence, hypothesis, wording or creation approvals. A generic continue is not approval. It never exports, shares, sends, or changes CRM data.",
     inputSchema: {
       type: "object",
-      properties: { case_id: { type: "string" }, revision: { type: "integer", minimum: 1 }, private_draft_authorized: { type: "boolean" } },
+      properties: {
+        case_id: { type: "string" }, revision: { type: "integer", minimum: 1 },
+        private_draft_authorized: { type: "boolean" },
+        reviewed_content_approved: { type: "boolean" },
+        reviewed_content_digest: { type: "string", pattern: "^[0-9a-f]{64}$" },
+      },
       required: ["case_id", "revision", "private_draft_authorized"], additionalProperties: false,
     },
   },
@@ -1903,7 +2263,7 @@ const tools = [
   },
   {
     name: "beta_prepare_outreach_email",
-    description: "Prepare one SEPARATE email for one verified contact, reusing this case's existing account evidence, contacts and current guide. For a second contact, call this again for that contact; it never adds them to the first email. Copy the complete contact_ref exactly. Immediately compose and SHOW THE COMPLETE UNAPPROVED CHAT EMAIL from existing evidence, guide and requested chat wording. This tool supplies the recipient and review scope, not subject/body generation; a pending contact/template/wording gate must not withhold the preview. Those approvals remain required before Gmail creation. Returns one recipient and email_ref/email_revision for this email's own approval, wording and draft controls. Other emails and their approvals or draft receipts stay unchanged. Repeated requests reuse the existing email; no source read, approval or Gmail draft is created.",
+    description: "Prepare one individual email for verified-recipient review before saving a Gmail draft. Write chat-only drafts and edits directly from the conversation. For Gmail review, reuse this case's existing account evidence, contacts and current guide. For a second contact, call this again for that contact; it never adds them to the first email. Copy the complete contact_ref exactly. Immediately compose and SHOW THE COMPLETE UNAPPROVED CHAT EMAIL from existing evidence, guide and requested chat wording. This tool supplies the recipient and review scope, not subject/body generation; a pending contact/template/wording gate must not withhold the preview. Those approvals remain required before Gmail creation. Returns one recipient and email_ref/email_revision for this email's own approval, wording and draft controls. Other emails and their approvals or draft receipts stay unchanged. Repeated requests reuse the existing email; no source read, approval or Gmail draft is created.",
     inputSchema: { type: "object", properties: {
       case_id: { type: "string" }, revision: { type: "integer", minimum: 1 },
       contact_evidence_run_id: { type: "string", pattern: "^[0-9a-f-]{36}$" },
@@ -1921,7 +2281,7 @@ const tools = [
   },
   {
     name: "beta_get_verified_outreach_recipient",
-    description: "For separate emails to different contacts, use beta_prepare_outreach_email instead. This legacy handoff only changes the To field WITHIN ONE email when the CSM explicitly requests that. This handoff updates the case's selected recipients and returns its exact verified To list. Call it for EVERY To change within that email, including removal, even when the remaining addresses are already known. Editing only the chat header leaves the old case receipt and approvals unchanged. Only for an explicitly requested shared-To email, supply all chosen contact_refs in ONE call; never loop over single contacts. Copy each complete 64-character contact_ref exactly from the existing verified shortlist; never shorten or reconstruct it. Correct a malformed reference from that shortlist without source rereads; it is not evidence of a missing address. Use contact_ref only for a single recipient. Supply exactly one selection field. Reuse the same case, evidence run and valid guide; this does not start source reads. Use the returned To string verbatim and its address_digest for review/claim. Addresses stay in expiring memory; no approval or Gmail draft is created. No caller-supplied email or raw source ID is accepted.",
+    description: "For chat-only edits, apply the CSM's addressee directly in chat. For separate Gmail drafts use beta_prepare_outreach_email. In Gmail draft review, this tool updates the case's selected recipients for every change to one verified To list, including removal, even when the remaining addresses are already known. Copy each complete 64-character contact_ref exactly from the existing verified evidence and pass all selected references together. Use the returned To string and digest for Gmail review and claim. Correct a shortened reference without source rereads.",
     inputSchema: { type: "object", properties: {
       case_id: { type: "string" }, revision: { type: "integer", minimum: 1 },
       contact_evidence_run_id: { type: "string", pattern: "^[0-9a-f-]{36}$" },
@@ -1946,7 +2306,7 @@ const tools = [
   },
   {
     name: "beta_record_journey_a_approval",
-    description: "Record the next Account Prioritization and Outreach review gate for the current case revision.",
+    description: "After explicit CSM approval, record the next outreach review gate for the current case revision. A request to write or edit copy in chat does not approve any gate.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1976,29 +2336,31 @@ const tools = [
   },
   {
     name: "beta_bind_recommendation_review_package",
-    description: "Bind the privacy-safe digest and required coverage checklist for the standalone Customer Planning and Meeting Prep recommendation review. It accepts no customer content.",
+    description: "Build the complete recommendation review for the selected account from its reviewed brief and call findings. Use recommendation_rows with evidence references. Show the first text block verbatim and wait for an explicit human reply before recording approval with review_digest. Digest and section labels alone are supported for invented cases only.",
     inputSchema: {
       type: "object",
       properties: {
         case_id: { type: "string" },
         revision: { type: "integer", minimum: 1 },
+        recommendation_rows: MEETING_PREP_RECOMMENDATION_ROWS_SCHEMA,
         review_package_digest: { type: "string", pattern: "^[a-f0-9]{64}$" },
         recommendation_refs: { type: "array", items: { type: "string", pattern: "^recommendation:[1-9][0-9]{0,2}$" }, minItems: 1, maxItems: 50, uniqueItems: true },
         sections: { type: "array", items: { type: "string", enum: RECOMMENDATION_REVIEW_SECTIONS }, minItems: RECOMMENDATION_REVIEW_SECTIONS.length, maxItems: RECOMMENDATION_REVIEW_SECTIONS.length, uniqueItems: true },
       },
-      required: ["case_id", "revision", "review_package_digest", "sections"],
+      required: ["case_id", "revision"],
       additionalProperties: false,
     },
   },
   {
     name: "beta_record_approval",
-    description: "Record the next human approval gate for the current case revision.",
+    description: "Record the next explicit human approval for the current case revision. Selected-account evidence and recommendations require the review_digest from the exact complete review already shown to the CSM.",
     inputSchema: {
       type: "object",
       properties: {
         case_id: { type: "string" },
         gate: { type: "string", enum: GATES },
         revision: { type: "integer", minimum: 1 },
+        review_digest: { type: "string", pattern: "^[a-f0-9]{64}$" },
         note: { type: "string", maxLength: 240 },
       },
       required: ["case_id", "gate", "revision"],
@@ -2056,6 +2418,8 @@ const summaryReadInputSchema = tools.find((tool) => tool.name === "beta_read_boo
 const accountReadInputSchema = tools.find((tool) => tool.name === "beta_query_book_of_business_accounts").inputSchema;
 const meetingDateInputSchema = tools.find((tool) => tool.name === "beta_find_meeting_prep_call_candidates").inputSchema;
 const meetingRangeInputSchema = tools.find((tool) => tool.name === "beta_find_meeting_prep_call_candidates_in_range").inputSchema;
+tools.push(...accountTimelineTools);
+
 const meetingLinkInputSchema = tools.find((tool) => tool.name === "beta_validate_meeting_prep_call_link").inputSchema;
 tools.push(
   {
@@ -2124,6 +2488,8 @@ function stripOwnerAssistedInputs(tool) {
 
 const retiredPublicToolNames = new Set(["beta_case_journey_status", ...(installedPackageManifest.name === 'isma'
   ? ['beta_get_gmail_signature_profile_status', 'beta_save_gmail_signature_profile', 'beta_prepare_gmail_signature_test', 'beta_confirm_gmail_signature_test', 'beta_get_gmail_signature_for_approved_draft'] : [])]);
+tools.push(...allSharedPresentationTools);
+
 const visibleTools = (ownerAssistedDisabled
   ? tools.filter((tool) => !ownerAssistedToolNames.has(tool.name))
   : tools)
@@ -2145,6 +2511,45 @@ function textResult(value, isError = false) {
   // The owner-bound cached chart requests deliver one PNG at a time, with an
   // explicit visible-output instruction and no source reread or file export.
   return { content, isError };
+}
+
+function retainMeetingPrepCallReview(record, runtime, findings, callAt) {
+  const expiry = Date.now() + JOURNEY_A_RUNTIME_SELECTION_TTL_MS;
+  const context = { ownerRef: runtime.testerId, digest: record.derived_evidence.digest, findings, callAt, expiresAt: expiry };
+  activeMeetingPrepCallReviewContexts.set(record.case_id, context);
+  const timer = setTimeout(() => {
+    if (activeMeetingPrepCallReviewContexts.get(record.case_id) === context) {
+      activeMeetingPrepCallReviewContexts.delete(record.case_id);
+    }
+  }, JOURNEY_A_RUNTIME_SELECTION_TTL_MS);
+  timer.unref();
+}
+
+function meetingPrepReviewEvidence(record, runtime) {
+  pruneJourneyARuntimeState();
+  const context = activeMeetingPrepCallReviewContexts.get(record.case_id);
+  if (!record.account_intelligence_core || !record.derived_evidence) {
+    throw new BetaError("MEETING_PREP_EVIDENCE_INCOMPLETE", "Complete the account brief and the selected-call read first.");
+  }
+  const brief = activeMeetingPrepAccountBriefs.matchingResult({
+    ownerRef: runtime.testerId, accountRefDigest: record.account_ref_digest,
+    contentDigest: record.account_intelligence_core.content_digest,
+  });
+  if (!brief || context?.ownerRef !== runtime.testerId || context.digest !== record.derived_evidence.digest ||
+      context.findings?.length !== record.derived_evidence.finding_count) {
+    throw new BetaError("MEETING_PREP_REVIEW_EVIDENCE_UNAVAILABLE", "The full account brief or selected-call findings expired. Reopen the available evidence or select the call again before continuing the review.");
+  }
+  return { brief, context };
+}
+
+function meetingPrepReviewResult(markdown, metadata) {
+  return { isError: false, content: [
+    { type: "text", text: markdown },
+    { type: "text", text: JSON.stringify({
+      ...metadata,
+      instruction: "Show the complete first text block in the visible reply. Ask for review only after the tables. Wait for the human's explicit reply before recording the named approval with this review digest.",
+    }) },
+  ] };
 }
 
 function meetingPrepBriefPresentation(result, record, runtime, displayFocus = null, displayDetails = null) {
@@ -2193,11 +2598,34 @@ function performanceMetricsRecoveryPending(run) {
 
 function assertPerformanceMetricsSettled(caseId) {
   if ([...activeJourneyAContactEvidenceRuns.values()].some(run => run.caseId === caseId && performanceMetricsRecoveryPending(run))) {
-    throw new BetaError("PERFORMANCE_METRICS_PENDING", "The measured-support read is still in its bounded recovery. Continue the same evidence run before completing review or creating an outreach draft.");
+    throw new BetaError("PERFORMANCE_METRICS_PENDING", "The measured-support read is still in its bounded recovery. Continue the same evidence run before completing evidence review or creating a Gmail draft. You can show a chat draft using available facts.");
   }
 }
 
 async function callTool(name, args = {}) {
+  if (accountTimelineToolNames.has(name)) {
+    const schema = accountTimelineTools.find(tool => tool.name === name).inputSchema;
+    const valid = Object.keys(args).every(key => {
+      const field = schema.properties[key];
+      const value = args[key];
+      return Object.hasOwn(schema.properties, key) && (!field.type || typeof value === field.type)
+        && (field.type !== "object" || (value !== null && !Array.isArray(value)))
+        && (!field.pattern || new RegExp(field.pattern).test(value))
+        && (!field.enum || field.enum.includes(value))
+        && (field.const === undefined || field.const === value)
+        && (!field.minLength || value.length >= field.minLength)
+        && (!field.maxLength || value.length <= field.maxLength);
+    });
+    if (!valid || !schema.required.every(key => Object.hasOwn(args, key))
+        || ((args.source_status === "ok" || name === "beta_accept_named_account_pilot") && !args.result)) {
+      throw new BetaError("INVALID_INPUT", "Use the current owner-bound account reference and the actual scoped provider result.");
+    }
+  }
+  if(sharedPresentationToolNames.has(name)){
+    const schema=allSharedPresentationTools.find(tool=>tool.name===name).inputSchema;
+    if(Object.keys(args).some(key=>!Object.hasOwn(schema.properties,key))||schema.required.some(key=>!Object.hasOwn(args,key)))
+      throw new BetaError('INVALID_INPUT','Use only the named shared-presentation arguments and current owner-bound references.');
+  }
   if (['beta_get_account_access_mode', 'beta_set_account_access_mode', 'beta_search_manager_accounts',
     'beta_continue_manager_account_search', 'beta_start_meeting_prep_account_brief',
     'beta_start_converge_call_lookup'].includes(name)) {
@@ -2216,8 +2644,16 @@ async function callTool(name, args = {}) {
       ...publicWorkflowStatus(args.workflow, "not_checked", mode || undefined),
       next_action: version.next_action,
     });
-    const setup = setupStatus({ workflow: args.workflow, preparation_mode: args.preparation_mode });
-    const readiness = publicWorkflowStatus(args.workflow, setup.result.status, mode || undefined);
+    let setup = setupStatus(args);
+    let readiness = publicWorkflowStatus(args.workflow, setup.result.status, mode || undefined);
+    if (args.connect_snowflake_if_needed === true
+        && readiness.workflow_readiness.state === "setup_required"
+        && setup.result.snowflake_prerequisites?.connection === "present"
+        && ["CONNECT_SNOWFLAKE_ZDP", "IDENTITY_NOT_VERIFIABLE"].includes(setup.result.next_action?.code)) {
+      connectSnowflakeZdp();
+      setup = setupStatus(args);
+      readiness = publicWorkflowStatus(args.workflow, setup.result.status, mode || undefined);
+    }
     const { capabilities, ...setupResult } = setup.result;
     return textResult({ ...setupResult, setup_capabilities: capabilities, ...readiness, status: readiness.workflow_readiness.state });
   }
@@ -2231,9 +2667,9 @@ async function callTool(name, args = {}) {
     return textResult(activeSetupInstallations.start({ dependencyId: args.dependency_id, installationAuthorized: args.installation_authorized, retryFailed: args.retry_failed }));
   }
   if (name === 'beta_continue_setup_installation') return textResult(activeSetupInstallations.read(args.install_ref));
-  if (name === "beta_start_setup_wizard") return textResult(startSetupWizard(ownerSetupWizardPath, await setupWizardStatus(args.workflow)));
-  if (name === "beta_setup_wizard_status") return textResult(await setupWizardStatus(args.workflow));
-  if (name === "beta_resume_setup_wizard") return textResult(resumeSetupWizard(ownerSetupWizardPath, await setupWizardStatus(args.workflow)));
+  if (name === "beta_start_setup_wizard") return textResult(startSetupWizard(ownerSetupWizardPath, await setupWizardStatus(args)));
+  if (name === "beta_setup_wizard_status") return textResult(await setupWizardStatus(args));
+  if (name === "beta_resume_setup_wizard") return textResult(resumeSetupWizard(ownerSetupWizardPath, await setupWizardStatus(args)));
   if (name === "beta_check_shared_sources") {
     const runtime = loadRuntime();
     return textResult(await sharedSourcesHealth(runtime));
@@ -2309,26 +2745,7 @@ async function callTool(name, args = {}) {
     requireSnowflakeSetupApproval();
     return textResult(configureSnowflakeSetup({...snowflakeSetupOptions(), configurationAuthorized: true}));
   }
-  if (name === "beta_connect_snowflake_zdp") {
-    requireSnowflakeSetupApproval();
-    const prerequisites = inspectSnowflakeSetup(snowflakeSetupOptions());
-    const invalidatePreviousConnection = (failureCode) => {
-      if (fs.existsSync(ownerCredentialStatePath)) writeCredentialState(ownerCredentialStatePath,
-        {snowflake: {state: 'not_connected', read_only_verified: false, failure_code: failureCode}}, readJson(ownerCredentialStatePath));
-    };
-    if (prerequisites.state !== 'configured') {
-      invalidatePreviousConnection(prerequisites.failure_code || prerequisites.next_action.code);
-      return textResult(prerequisites);
-    }
-    const policy = readJson(sourceConnectionPolicyPath).snowflake;
-    let probe;
-    try { probe = probeSnowflakeZdp({connectionName: policy.connection_name, approvedReadOnlyRoles: policy.approved_read_only_roles}); }
-    catch (error) { invalidatePreviousConnection(error instanceof BetaError ? error.code : 'SNOWFLAKE_CONNECTION_FAILED'); throw error; }
-    const existing = fs.existsSync(ownerCredentialStatePath) ? readJson(ownerCredentialStatePath) : {};
-    writeCredentialState(ownerCredentialStatePath, probe, existing);
-    return textResult({ status: probe.snowflake.read_only_verified ? "ready" : "action_required", snowflake_zdp: probe.snowflake,
-      next_action: probe.snowflake.read_only_verified ? null : {code: 'VERIFY_READ_ONLY_ZDP_ACCESS', title: 'Verify approved read-only access', instruction: 'Company sign-in succeeded, but the active role is not approved for this beta. Ask the owner or ZDP support to check access; do not change roles or source permissions automatically.'} });
-  }
+  if (name === "beta_connect_snowflake_zdp") return textResult(connectSnowflakeZdp());
   if (name === "beta_connect_google_renderer") {
     if (loadRuntime().limitedBetaRuntime?.renderer_mode === "manual_bound_script") {
       throw new BetaError("MANUAL_RENDERER_SELECTED", "This beta uses the renderer embedded in the private master deck; no separate Google OAuth connection is required.");
@@ -2407,6 +2824,9 @@ async function callTool(name, args = {}) {
     "beta_complete_outreach_draft",
     "beta_get_renewal_preparation_options",
     "beta_prepare_renewal_conversation_brief",
+    "beta_get_renewal_native_connector_pilot",
+    "beta_accept_renewal_native_connector_result",
+    "beta_start_renewal_beacon_check",
     "beta_continue_renewal_preparation",
     "beta_wait_for_renewal_conversation_evidence",
     "beta_get_renewal_conversation_evidence",
@@ -2426,20 +2846,109 @@ async function callTool(name, args = {}) {
   // Inspecting an existing case is source-only. It must not require Slides
   // setup when the active workflow is outreach or renewal preparation.
   const caseInspectionTool = name === "beta_case_status" || name === "beta_workflow_status";
+  const earlyReview = name === "beta_bind_recommendation_review_package" ||
+    (name === "beta_record_approval" && ["identity", "evidence", "recommendations"].includes(args.gate));
+  const reviewCase = earlyReview ? readCase(args.case_id) : null;
+  const sourceReview = reviewCase?.case_kind === "real_authorized" && Boolean(reviewCase.account_ref_digest);
   // Native Converge discovery/read controls need source access, not a Slides
   // master or renderer. Those remain requirements at draft creation.
   const convergeSourceTool = new Set([
     "beta_start_converge_call_lookup", "beta_continue_meeting_prep_call_lookup",
     "beta_accept_converge_call_candidates", "beta_create_meeting_prep_case_from_call_selection",
     "beta_get_selected_converge_call_request", "beta_bind_converge_call_evidence",
+    "beta_get_meeting_prep_evidence_review",
   ]).has(name);
   const { runtime } = name === "beta_read_daily_focus_work_signals"
     ? requireDailyFocusReady()
-    : convergeSourceTool || ["beta_get_account_access_mode", "beta_set_account_access_mode", "beta_search_manager_accounts", "beta_continue_manager_account_search", "beta_read_book_of_business_summary", "beta_query_book_of_business_accounts", "beta_start_book_of_business_summary", "beta_start_book_of_business_accounts", "beta_continue_book_of_business_read", "beta_start_meeting_prep_account_brief", "beta_continue_meeting_prep_account_brief", "beta_get_meeting_prep_brief_display", "beta_get_account_brief_chart"].includes(name)
+    : accountTimelineToolNames.has(name) || sharedPresentationToolNames.has(name) || convergeSourceTool || sourceReview || ["beta_get_account_access_mode", "beta_set_account_access_mode", "beta_search_manager_accounts", "beta_continue_manager_account_search", "beta_read_book_of_business_summary", "beta_query_book_of_business_accounts", "beta_start_book_of_business_summary", "beta_start_book_of_business_accounts", "beta_continue_book_of_business_read", "beta_start_meeting_prep_account_brief", "beta_continue_meeting_prep_account_brief", "beta_get_meeting_prep_brief_display", "beta_get_account_brief_chart"].includes(name)
     ? requirePortfolioAnalyticsReady()
     : (journeyAOnlyToolNames.has(name) || journeyAContextTool || caseInspectionTool) ? requireJourneyAReady() : requireReady();
   if (ownerAssistedDisabled && (ownerAssistedToolNames.has(name) || Object.keys(args).some((key) => key.startsWith("owner_assisted_") || key === "account_owner_ref_digest"))) {
     throw new BetaError("OWNER_ASSISTED_UNAVAILABLE", "Cross-account testing is available only in the private development installation.");
+  }
+  if (namedAccountPilotTools.has(name)) {
+    validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
+    if (name === "beta_accept_named_account_pilot") {
+      return textResult(await namedAccountPilot.accept({
+        owner: runtime.testerId, ref: args.named_account_ref, requestRef: args.request_ref, result: args.result,
+      }));
+    }
+    const policy = readJson(sourceConnectionPolicyPath).snowflake;
+    let bound = null;
+    if (args.daily_focus_work_item_ref) {
+      bound = dailyFocusAccountSelections.get(dailyFocusAccountKey(runtime.testerId, args.daily_focus_work_item_ref));
+      if (args.workflow !== "daily_focus" || !bound || bound.expiresAt <= Date.now() ||
+          bound.accountName.trim().toUpperCase() !== args.account_name.trim().toUpperCase()) {
+        throw new BetaError("DAILY_FOCUS_ACCOUNT_SELECTION_EXPIRED", "Select an account from the current Daily Focus report.");
+      }
+    }
+    return textResult(namedAccountPilot.start({
+      owner: runtime.testerId, accountName: args.account_name, bound,
+      readAuthority: async (accountName, accountId) => {
+        const session = new PersistentSnowflakeSession({ connectionName: policy.connection_name });
+        try {
+          const rows = await session.query(exactAccountAuthoritySql(accountName, accountId), { timeoutMs: 70_000, deadlineAtMs: Date.now() + 74_000 });
+          const [row] = rows;
+          return rows.length === 1 && policy.approved_read_only_roles.includes(row?.ROLE_NAME)
+            ? { accountId: row.ACCOUNT_ID, accountName: row.ACCOUNT_NAME, ownerId: row.OWNER_ID }
+            : { failure: !rows.length ? "salesforce_exact_match_unavailable" : "salesforce_scope_not_unique_or_unapproved" };
+        } finally {
+          session.close();
+        }
+      },
+    }));
+  }
+  if (accountTimelineToolNames.has(name)) {
+    validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
+    const ownerRef = runtime.testerId;
+    const scoped = { ownerRef, ref: args.account_timeline_ref };
+    if (name === "beta_start_account_timeline") {
+      const accountName = args.account_name.trim();
+      const verified = namedAccountPilot.selection({ owner: ownerRef, ref: args.named_account_ref, accountName });
+      return textResult(activeAccountTimelineReads.start({
+        ownerRef, scopeKey: "in-book:" + accountName.toUpperCase(),
+        ...(verified ? { selection: verified, isCurrent: () => Date.now() < verified.expiresAt }
+          : { readSelection: () => resolveInBookTimelineAccount(buildMeetingPrepAccountScopeSql({ accountName }), { expectedName: accountName }) }),
+      }));
+    }
+    if (name === "beta_get_account_timeline") return textResult(args.recheck_timeline === true
+      ? activeAccountTimelineReads.recheck(scoped)
+      : activeAccountTimelineReads.status(scoped));
+    if (name === "beta_get_account_beacon_offer") return textResult(activeAccountTimelineReads.beaconOffer(scoped));
+    if (name === "beta_start_account_beacon_check") return textResult(activeAccountTimelineReads.startBeacon({ ...scoped, question: args.question }));
+    const accept = {
+      ...scoped, request_ref: args.request_ref, source_status: args.source_status, result: args.result,
+    };
+    return textResult(name === "beta_accept_account_timeline_result"
+      ? activeAccountTimelineReads.accept(accept)
+      : activeAccountTimelineReads.acceptBeacon(accept));
+  }
+  if(sharedPresentationToolNames.has(name)){
+    try {
+    validateRealBetaRuntime({credentialState:runtime.limitedBetaRuntime,manifest:runtime.manifest});
+    const ownerRef=runtime.testerId;
+    if(name!=='beta_get_shared_presentation_requirements'&&runtime.manifest.release_capabilities?.shared_presentations_pilot!==true)throw new BetaError('SHARED_PRESENTATION_PILOT_NOT_ENABLED','Use the explicitly authorized local shared-presentation pilot package. Existing presentation paths remain available.');
+    if(name==='beta_start_shared_presentation_email_context')return textResult(activeSharedEmailContexts.start({ownerRef,briefRef:args.account_brief_ref}));
+    if(name==='beta_continue_shared_presentation_email_context'){
+      let result=activeSharedEmailContexts.poll({ownerRef,ref:args.email_context_ref});
+      if(result.status==='contact_scope_in_progress'&&args.wait_seconds!==0){
+        await new Promise(resolve=>setTimeout(resolve,Math.min(Math.max(args.wait_seconds??20,0),20)*1000));
+        result=activeSharedEmailContexts.poll({ownerRef,ref:args.email_context_ref});
+      }
+      return textResult(result);
+    }
+    if(name==='beta_accept_shared_presentation_email_result')return textResult(activeSharedEmailContexts.accept({ownerRef,ref:args.email_context_ref,sourceStatus:args.source_status,searchResult:args.search_result,messages:args.messages}));
+    if(name==='beta_bind_shared_presentation_call_context')return textResult(activeSharedCallContexts.bind({ownerRef,briefRef:args.account_brief_ref,caseId:args.case_id,revision:args.revision,findings:args.findings}));
+    if(name==='beta_get_shared_presentation_requirements')return textResult(activeSharedPresentations.requirements({ownerRef,accountBriefRef:args.account_brief_ref,workflow:args.workflow}));
+    if(name==='beta_start_shared_presentation_review')return textResult(await activeSharedPresentations.start({ownerRef,accountBriefRef:args.account_brief_ref,input:args}));
+    if(name==='beta_shared_presentation_status')return textResult(await activeSharedPresentations.status({ownerRef,reviewRef:args.review_ref}));
+    if(name==='beta_claim_shared_presentation_draft')return textResult(await activeSharedPresentations.claim({ownerRef,reviewRef:args.review_ref,contentDigest:args.content_digest,folderId:args.private_folder_id}));
+    if(name==='beta_shared_presentation_build_journal')return textResult(await activeSharedPresentations.journal({ownerRef,reviewRef:args.review_ref,requestRef:args.draft_request_ref,operation:args.operation,leaseToken:args.lease_token,state:args.state}));
+    if(name==='beta_complete_shared_presentation_draft')return textResult(await activeSharedPresentations.complete({ownerRef,reviewRef:args.review_ref,requestRef:args.draft_request_ref,providerVerified:args.provider_verified,artifactDigest:args.artifact_ref_digest}));
+    } catch(error) {
+      if(error instanceof BetaError)throw error;
+      throw new BetaError(error.code||'SHARED_PRESENTATION_FAILED',error.code?error.message:'The private presentation step could not complete. Return to the existing review.');
+    }
   }
   if (name === 'beta_get_account_access_mode') return textResult(accountAccessMode(runtime));
   if (name === 'beta_set_account_access_mode') {
@@ -2474,8 +2983,21 @@ async function callTool(name, args = {}) {
     const policy = readJson(sourceConnectionPolicyPath).snowflake;
     const session = new PersistentSnowflakeSession({ connectionName: policy.connection_name });
     try {
-      const queue = await readOwnedCtaQueueWithSession({ session });
-      return textResult(presentDailyFocusWorkSignals(queue));
+      const queue = await readOwnedCtaQueueWithSession({ session, dailyFocus: true });
+      const digest = presentDailyFocusWorkSignals(queue);
+      const now = Date.now();
+      for (const [key, selection] of dailyFocusAccountSelections) {
+        if (selection.expiresAt <= now) dailyFocusAccountSelections.delete(key);
+      }
+      for (const { workItemId } of digest.work_signals) {
+        const selection = queue.runtimeSelectionByWorkItem.get(workItemId);
+        if (!selection || !/^001[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/.test(selection.accountId)) continue;
+        dailyFocusAccountSelections.set(dailyFocusAccountKey(runtime.testerId, workItemId), {
+          accountId: selection.accountId, accountName: selection.accountName, ownerId: selection.ownerId,
+          expiresAt: now + DAILY_FOCUS_ACCOUNT_TTL_MS,
+        });
+      }
+      return textResult(digest);
     } finally {
       session.close();
     }
@@ -2629,14 +3151,23 @@ async function callTool(name, args = {}) {
   }
   if (name === "beta_start_meeting_prep_account_brief") {
     validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
-    if ([args.case_id, args.account_name, args.manager_account_selection_ref].filter(Boolean).length !== 1) {
-      throw new BetaError("MEETING_PREP_ACCOUNT_SCOPE_REQUIRED", "Use exactly one active meeting-prep case, in-book account name or manager account selection.");
+    if ([args.case_id, args.account_name, args.manager_account_selection_ref, args.owned_cta_selection].filter(Boolean).length !== 1) {
+      throw new BetaError("MEETING_PREP_ACCOUNT_SCOPE_REQUIRED", "Use one active meeting-prep case, account name, manager selection, or owned CTA.");
     }
-    let accountRefDigest = null;
+    if (args.cta_request !== undefined && !args.account_name && !args.manager_account_selection_ref) {
+      throw new BetaError("INVALID_CTA_REQUEST", "Use a named account instead of a generic case for this CTA.");
+    }
+    const namedPilotSelection = args.account_name && args.named_account_ref
+      ? namedAccountPilot.selection({ owner: runtime.testerId, ref: args.named_account_ref, accountName: args.account_name }) : null;
+    let ownedCta = ownedMeetingPrepCtaSelection(args.owned_cta_selection, runtime);
+    let accountRefDigest = ownedCta?.item.account_ref || null;
+    let namedAccountRead = Boolean(args.account_name || ownedCta);
     let selectedManagerAccount = managerSelection(args, runtime);
     if (args.case_id) {
       const record = currentMeetingPrepBriefCase(args.case_id, runtime);
       accountRefDigest = record.account_ref_digest;
+      namedAccountRead = record.account_scope === NAMED_MEETING_PREP_SCOPE;
+      ownedCta = activeMeetingPrepCtaSelections.get(record.case_id);
       if (record.account_scope === 'manager_selected_account') {
         managerAuthority(runtime);
         selectedManagerAccount = { accountRefDigest };
@@ -2646,7 +3177,12 @@ async function callTool(name, args = {}) {
         const fresh = activeMeetingPrepAccountBriefs.matchingResult({ ownerRef: runtime.testerId, accountRefDigest: record.account_ref_digest,
           contentDigest: record.account_intelligence_core.content_digest });
         if (fresh) return textResult({ ...meetingPrepBriefPresentation(fresh, record, runtime), case_status: publicCaseStatus(record),
+          ...accountTimelineMetadata(runtime.testerId, activeMeetingPrepAccountBriefs.jobs.get(fresh.account_brief_ref)?.accountTimelineRef),
+          ...meetingOutreachSelectionMetadata(fresh.account_brief_ref, runtime),
           next_action: "Show the fresh owner-bound account brief already bound to this case. No new source read occurred. Refresh only if the CSM asks or the short-lived evidence expires." });
+      }
+      if (record.selected_cta_ref && (ownedCta?.testerId !== runtime.testerId || ownedCta.expiresAt <= Date.now())) {
+        throw new BetaError("MEETING_PREP_CTA_SELECTION_EXPIRED", "Read the owned CTA queue again and restart preparation from the selected CTA.");
       }
     }
     const policy = readJson(sourceConnectionPolicyPath).snowflake;
@@ -2655,11 +3191,30 @@ async function callTool(name, args = {}) {
       read: async (onProgress) => {
         const session = new PersistentSnowflakeSession({ connectionName: policy.connection_name });
         try {
-          return await readMeetingPrepAccountBriefWithSession({
-            session, accountName: args.account_name || null, accountRefDigest, onProgress,
+          const result = await readMeetingPrepAccountBriefWithSession({
+            session, accountName: args.account_name || null, accountRefDigest, onProgress, namedPilotSelection,
             managerSelection: selectedManagerAccount,
             managerAuthority: selectedManagerAccount ? managerAuthority(runtime) : null,
+            namedAuthority: namedAccountRead ? namedMeetingPrepAuthority(runtime, policy) : null,
+            ownedCtaSelection: ownedCta, ctaRequest: args.cta_request,
+            onAccountSelected: (selection, accountScope) => {
+              const ref = progress.account_brief_ref;
+              activeMeetingPrepAccountBriefs.rememberOutreachSelection({ ref, ownerRef: runtime.testerId, selection, accountScope });
+              const job = activeMeetingPrepAccountBriefs.jobs.get(ref);
+              if (!job || args.include_account_timeline !== true) return;
+              const selectedDigest = crypto.createHash("sha256").update("account:" + selection.accountId).digest("hex");
+              const timeline = startAccountTimeline({
+                ownerRef: runtime.testerId, selection, scopeKey: "meeting:" + ref,
+                isCurrent: () => {
+                  if (activeMeetingPrepAccountBriefs.jobs.get(ref) !== job || job.expiresAt <= Date.now()) return false;
+                  const caseId = activeMeetingPrepBriefCases.get(ref)?.caseId;
+                  return !caseId || currentMeetingPrepBriefCase(caseId, runtime).account_ref_digest === selectedDigest;
+                },
+              });
+              job.accountTimelineRef = timeline?.account_timeline_ref;
+            },
           });
+          return { ...result, selected_cta_ref: ownedCta?.item.work_item_ref || result.selected_cta_ref || null };
         } finally {
           session.close();
         }
@@ -2680,17 +3235,20 @@ async function callTool(name, args = {}) {
     let progress = activeMeetingPrepAccountBriefs.poll({ ref: args.account_brief_ref, ownerRef: runtime.testerId });
     if (progress.status === "in_progress" && args.wait_seconds !== 0) {
       const waitSeconds = Number.isInteger(args.wait_seconds) ? Math.min(Math.max(args.wait_seconds, 0), 20) : 20;
-      await new Promise((resolve) => setTimeout(resolve, waitSeconds * 1000));
+      await activeMeetingPrepAccountBriefs.waitForProgress({ ref: args.account_brief_ref, ownerRef: runtime.testerId, waitMs: waitSeconds * 1000 });
       progress = activeMeetingPrepAccountBriefs.poll({ ref: args.account_brief_ref, ownerRef: runtime.testerId });
     }
     if (["ready", "partial"].includes(progress.status) && progress.account_intelligence_receipt) {
       // Reject a bad presentation selector before attaching evidence or
       // changing any case revision. Validation uses only the finished cache.
-      if (args.display_focus || args.display_details) buildAccountIntelligenceDisplay(progress.account_brief, { displayFocus: args.display_focus, displayDetails: args.display_details });
+      if (args.display_focus || args.display_details) buildAccountIntelligenceDisplay(progress.account_brief, { scopeWarning: progress.scope_warning, displayFocus: args.display_focus, displayDetails: args.display_details });
       const pending = args.case_id ? { caseId: args.case_id, ownerRef: runtime.testerId } : existingCaseBinding;
       if (pending?.ownerRef === runtime.testerId && progress.account_intelligence_receipt) {
         const scopedCase = currentMeetingPrepBriefCase(pending.caseId, runtime);
         const receipt = progress.account_intelligence_receipt;
+        if ((scopedCase.selected_cta_ref || null) !== (progress.selected_cta_ref || null)) {
+          throw new BetaError("MEETING_PREP_CTA_ACCOUNT_MISMATCH", "Read the brief for this case so the review includes the exact selected CTA.");
+        }
         progress.case_status = publicCaseStatus(scopedCase);
         if (scopedCase.account_intelligence_core?.content_digest !== receipt.content_digest) {
           const updated = bindAccountIntelligenceCore(scopedCase, {
@@ -2712,10 +3270,12 @@ async function callTool(name, args = {}) {
         activeMeetingPrepBriefCases.set(args.account_brief_ref, pending);
         progress = meetingPrepBriefPresentation(progress, currentMeetingPrepBriefCase(pending.caseId, runtime), runtime, args.display_focus, args.display_details);
       } else if (args.display_focus || args.display_details) {
-        progress = { ...progress, account_brief_display: buildAccountIntelligenceDisplay(progress.account_brief, { displayFocus: args.display_focus, displayDetails: args.display_details }) };
+        progress = { ...progress, account_brief_display: buildAccountIntelligenceDisplay(progress.account_brief, { scopeWarning: progress.scope_warning, displayFocus: args.display_focus, displayDetails: args.display_details }) };
       }
     }
-    return textResult(progress, progress.status === "failed");
+    return textResult({ ...progress, ...accountTimelineMetadata(runtime.testerId,
+      activeMeetingPrepAccountBriefs.jobs.get(args.account_brief_ref)?.accountTimelineRef, progress.status === "in_progress"),
+      ...meetingOutreachSelectionMetadata(args.account_brief_ref, runtime) }, progress.status === "failed");
   }
   if (name === "beta_get_meeting_prep_brief_display") {
     validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
@@ -2739,8 +3299,33 @@ async function callTool(name, args = {}) {
         chart_requests: display.charts.map(chart => ({ tool: "beta_get_account_brief_chart", arguments: { account_brief_ref: args.account_brief_ref, chart_id: chart.id } })),
         chart_instruction: display.chart_instruction,
         evidence_changed: false, approvals_changed: false, source_reread: false,
+        ...accountTimelineMetadata(runtime.testerId, activeMeetingPrepAccountBriefs.jobs.get(args.account_brief_ref)?.accountTimelineRef),
+        ...meetingOutreachSelectionMetadata(args.account_brief_ref, runtime),
       }) },
     ] };
+  }
+  if (name === "beta_get_meeting_prep_evidence_review") {
+    validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
+    const record = currentMeetingPrepBriefCase(args.case_id, runtime);
+    if (record.revision !== args.revision) throw new BetaError("STALE_CASE_REVISION", "Use the current case revision to show the evidence review.");
+    const { brief, context } = meetingPrepReviewEvidence(record, runtime);
+    const displayedBrief = meetingPrepBriefPresentation(brief, record, runtime).account_brief_display;
+    const callReview = buildMeetingPrepSelectedCallDisplay(context.findings, { callAt: context.callAt });
+    const markdown = [displayedBrief.markdown, callReview.markdown].join("\n\n");
+    context.evidenceReview = {
+      revision: record.revision,
+      briefDigest: record.account_intelligence_core.content_digest,
+      digest: crypto.createHash("sha256").update(markdown).digest("hex"),
+    };
+    return meetingPrepReviewResult(markdown, {
+      status: "evidence_review_ready",
+      case_status: publicCaseStatus(record),
+      review_digest: context.evidenceReview.digest,
+      finding_count: context.findings.length,
+      recommendation_catalog: meetingPrepRecommendationCatalog({
+        accountIntelligence: brief.account_brief, callFindings: context.findings,
+      }),
+    });
   }
   if (name === "beta_get_account_brief_chart") {
     validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
@@ -2786,7 +3371,10 @@ async function callTool(name, args = {}) {
   if (name === "beta_start_converge_call_lookup") {
     validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
     requireMeetingPrepCallDateRange({ startDate: args.start_date, endDate: args.end_date });
-    if ([args.account_name, args.manager_account_selection_ref].filter(Boolean).length !== 1) throw new BetaError('ACCOUNT_SELECTION_REQUIRED', 'Use one in-book account name or exact manager account selection.');
+    if ([args.account_name, args.manager_account_selection_ref, args.owned_cta_selection].filter(Boolean).length !== 1) {
+      throw new BetaError("ACCOUNT_SELECTION_REQUIRED", "Use one account name, manager selection, or owned CTA.");
+    }
+    const ownedCta = ownedMeetingPrepCtaSelection(args.owned_cta_selection, runtime);
     const selectedManagerAccount = managerSelection(args, runtime);
     const policy = readJson(sourceConnectionPolicyPath).snowflake;
     return textResult(activeMeetingPrepCallLookups.start({
@@ -2795,16 +3383,18 @@ async function callTool(name, args = {}) {
         const session = new PersistentSnowflakeSession({ connectionName: policy.connection_name });
         try {
           onProgress({ stage: "account_scope", stage_deadline_seconds: 90 });
-          const scope = selectedManagerAccount
-            ? { account: await verifyManagerSelectedAccountWithSession({ session, selection: selectedManagerAccount, authority: managerAuthority(runtime), onProgress }) }
-            : resolveMeetingPrepAccountScope(await session.query(buildMeetingPrepAccountScopeSql({ accountName: args.account_name }), { timeoutMs: 90_000 }));
-          if (scope.finalResult) return scope.finalResult;
-          return activeConvergeMeetingPrep.start({ ownerRef: runtime.testerId, account: scope.account,
+          const account = selectedManagerAccount
+            ? { status: "selected", ...await verifyManagerSelectedAccountWithSession({ session, selection: selectedManagerAccount, authority: managerAuthority(runtime), onProgress }) }
+            : await readNamedMeetingPrepAccountWithSession({ session, accountName: args.account_name || null,
+                accountRefDigest: ownedCta?.item.account_ref || null, authority: namedMeetingPrepAuthority(runtime, policy),
+                timeoutMs: 90_000 });
+          if (account.status !== "selected") return account;
+          return activeConvergeMeetingPrep.start({ ownerRef: runtime.testerId, account, ownedCta,
             startDate: args.start_date, endDate: args.end_date, query: args.query,
             keywordSearchRequested: args.keyword_search_requested === true });
         } catch (error) {
           if (["SNOWFLAKE_SESSION_TIMEOUT", "SNOWFLAKE_SESSION_START_TIMEOUT"].includes(error.code)) {
-            throw new BetaError("MEETING_PREP_CALL_READ_TIMEOUT", "The in-book account check timed out; no Converge search was started.", { stage: "account_scope", deadline_seconds: 90 });
+            throw new BetaError("MEETING_PREP_CALL_READ_TIMEOUT", "The account lookup timed out; no Converge search was started.", { stage: "account_scope", deadline_seconds: 90 });
           }
           throw error;
         } finally { session.close(); }
@@ -2843,11 +3433,13 @@ async function callTool(name, args = {}) {
     const record = readCase(args.case_id);
     if (record.transcript_eligibility?.provider !== "Converge") throw new BetaError("CONVERGE_SELECTION_REQUIRED", "This case was not selected through Converge.");
     if (record.revision !== args.revision) throw new BetaError("STALE_CASE_REVISION", "Use the current case revision when binding the native call evidence.");
+    const findings = args.source_status === "transcript_available" ? validateCallReviewFindings(args.findings) : [];
+    const findingsDigest = crypto.createHash("sha256").update(JSON.stringify(findings)).digest("hex");
     let receipt;
     try { receipt = activeConvergeMeetingPrep.evidenceReceipt({ ref: args.call_read_ref, ownerRef: runtime.testerId,
       caseRecord: record, sourceStatus: args.source_status, linkedAccountIds: args.linked_account_ids,
-      sourceResultDigest: args.source_result_digest, evidenceDigest: args.evidence_digest,
-      findingCount: args.finding_count, warningCodes: args.warning_codes }); }
+      sourceResultDigest: args.source_result_digest, evidenceDigest: findingsDigest,
+      findingCount: findings.length, warningCodes: args.warning_codes }); }
     catch (error) {
       const selection = activeMeetingPrepSelectedCalls.get(args.case_id);
       if (selection?.ownerRef === runtime.testerId && ["CONVERGE_CALL_SOURCE_GAP", "SELECTED_CALL_ACCOUNT_MISMATCH"].includes(error.code)) selection.sourceGap = error.code;
@@ -2857,7 +3449,7 @@ async function callTool(name, args = {}) {
       warningCodes: receipt.warning_codes, testerId: runtime.testerId });
     updated.derived_evidence.source_receipt = receipt;
     writeCase(updated);
-    activeMeetingPrepCallReviewContexts.set(updated.case_id, { ownerRef: runtime.testerId, digest: updated.derived_evidence.digest, expiresAt: Date.now() + JOURNEY_A_RUNTIME_SELECTION_TTL_MS });
+    retainMeetingPrepCallReview(updated, runtime, findings, receipt.call_at);
     activeConvergeMeetingPrep.finishRead(args.call_read_ref);
     activeMeetingPrepSelectedCalls.delete(args.case_id);
     return textResult({ status: "evidence_bound", receipt, case_status: publicCaseStatus(updated) });
@@ -2983,8 +3575,14 @@ async function callTool(name, args = {}) {
       language: args.language, testerId: runtime.testerId, manifest: runtime.manifest,
     });
     record.account_ref_digest = crypto.createHash("sha256").update(`account:${selection.accountId}`).digest("hex");
-    if (selection.account_scope === 'manager_selected_account') record.account_scope = selection.account_scope;
-    const existingReceipt = activeMeetingPrepAccountBriefs.matchingReceipt({ ownerRef: runtime.testerId, accountRefDigest: record.account_ref_digest });
+    if (["manager_selected_account", NAMED_MEETING_PREP_SCOPE].includes(selection.account_scope)) record.account_scope = selection.account_scope;
+    if (selection.ownedCta) {
+      record.selected_cta_ref = selection.ownedCta.item.work_item_ref;
+      retainMeetingPrepCta(record.case_id, runtime.testerId, selection.ownedCta);
+    }
+    const existingReceipt = selection.ownedCta ? null : activeMeetingPrepAccountBriefs.matchingReceipt({
+      ownerRef: runtime.testerId, accountRefDigest: record.account_ref_digest,
+    });
     if (existingReceipt) {
       record = bindAccountIntelligenceCore(record, {
         contract: existingReceipt.contract,
@@ -3067,7 +3665,7 @@ async function callTool(name, args = {}) {
             testerId: runtime.testerId,
           });
           writeCase(bound);
-          activeMeetingPrepCallReviewContexts.set(bound.case_id, { ownerRef: runtime.testerId, digest: bound.derived_evidence.digest, expiresAt: Date.now() + JOURNEY_A_RUNTIME_SELECTION_TTL_MS });
+          retainMeetingPrepCallReview(bound, runtime, evidence.findings, selected.callAt);
           return { ...evidence, case_status: publicCaseStatus(bound) };
         } finally {
           session.close();
@@ -3143,7 +3741,8 @@ async function callTool(name, args = {}) {
     recordRegisterEvent({ eventType: "case_created", result: journeyASetupStatus().result, caseId: record.case_id, status: record.status });
     return textResult(publicCaseStatus(record));
   }
-  const record = readCase(args.case_id);
+  const record = reviewCase ?? readCase(args.case_id);
+  if (sourceReview) validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
   if (record.tester_id !== runtime.testerId) {
     throw new BetaError("CASE_OWNER_MISMATCH", "The case belongs to another tester.");
   }
@@ -3255,6 +3854,9 @@ async function callTool(name, args = {}) {
     const policy = readJson(sourceConnectionPolicyPath).snowflake;
     pruneJourneyARuntimeState();
     const queue = await readOwnedCtaQueueWithSession({ session: journeyASnowflakeSession(record.case_id, policy.connection_name) });
+    for (const [workItemRef, selection] of queue.runtimeMeetingPrepSelectionByWorkItem) {
+      retainMeetingPrepCta(queueSelectionKey(record.case_id, workItemRef), runtime.testerId, selection);
+    }
     for (const [workItemRef, selection] of queue.runtimeSelectionByWorkItem) {
       const item = queue.queue.find((candidate) => candidate.work_item_ref === workItemRef);
       activeJourneyAQueueSelections.set(queueSelectionKey(record.case_id, workItemRef), {
@@ -3262,7 +3864,10 @@ async function callTool(name, args = {}) {
         priority: item?.priority || null,
         ctaTitle: item?.cta_title || null,
         ctaStatus: item?.cta_status || null,
+        open: Boolean(item), // This selection is issued only from the verified open queue.
         createdAt: item?.created_at || null,
+        ctaDueAt: item?.cta_due_at || null,
+        observedAt: queue.read_at || new Date().toISOString(),
         actionDeadline: item?.action_deadline || null,
         urgency: item?.action_state || null,
         expiresAt: Date.now() + JOURNEY_A_RUNTIME_SELECTION_TTL_MS,
@@ -3273,6 +3878,8 @@ async function callTool(name, args = {}) {
       first_response_ms: Date.now() - startedAt,
       queue: queue.queue,
       queue_display_table: queue.display_table,
+      renewal_suggestion_refs: queue.queue.filter(item =>
+        renewalPreparationChoice({...item, cta_status_is_open:true}).applies).map(item => item.work_item_ref),
       ownership_alerts: queue.ownership_alerts,
       source_limit_reached: queue.source_limit_reached,
       source_limit_warning: queue.source_limit_warning,
@@ -3285,7 +3892,7 @@ async function callTool(name, args = {}) {
         columns: ["Priority", "Account", "CTA", "Status", "Created", "Action deadline", "Urgency"],
         instruction: "Return queue_display_table verbatim for an unfiltered CTA request. It is the complete bounded queue. Do not filter it to New, P0, newest items, or any other subset unless the CSM explicitly asks for that filter. Do not replace rows with prose or an 'and others' sentence.",
       },
-      next_action: "Choose one CTA from the displayed priority table for account evidence. Moved-account warnings are not part of the priority queue.",
+      next_action: "Choose one CTA in the priority table for outreach. For a deck, choose a CTA from the table or a moved-account alert and use its work item reference for meeting prep.",
     });
   }
   if (name === "beta_get_renewal_sequence_guidance") {
@@ -3356,27 +3963,114 @@ async function callTool(name, args = {}) {
     if (record.case_kind !== "real_authorized_journey_a") {
       throw new BetaError("INVALID_CASE_KIND", "Create an authorized Account Prioritization and Outreach case before selecting an account.");
     }
+    const named = args.account_name !== undefined;
+    const reuseBrief = args.account_brief_ref !== undefined;
+    if (reuseBrief && (typeof args.account_name !== "string" || !args.account_name.trim()
+        || typeof args.account_brief_ref !== "string" || !/^[A-Za-z0-9_-]{24}$/.test(args.account_brief_ref))) {
+      throw new BetaError("INVALID_ACCOUNT_SELECTION", "Use the exact account name and its verified Meeting Prep reference.");
+    }
+    if (named ? args.account_runtime_id !== undefined || args.selection_origin !== undefined
+      : typeof args.account_runtime_id !== "string" || !/^001[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/.test(args.account_runtime_id)
+        || !["portfolio_query", "account_question", "handoff"].includes(args.selection_origin)) {
+      throw new BetaError("INVALID_ACCOUNT_SELECTION", "Use an account name or a verified account reference with its selection origin.");
+    }
     pruneJourneyARuntimeState();
-    const accountSelectionRef = crypto.randomUUID();
-    const accountRefDigest = crypto.createHash("sha256").update(`account:${args.account_runtime_id}`).digest("hex");
+    let accountId = args.account_runtime_id;
+    let accountName = "Selected account";
+    let reusedExpiry;
+    if (named) validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
+    let requested = null;
+    if (args.allow_outside_book === true || args.cta_request !== undefined) {
+      if (!named || reuseBrief || args.named_account_ref) throw new BetaError("INVALID_ACCOUNT_SELECTION", "Use the account name alone with the requested scope or CTA.");
+      try {
+        requested = await requestedWork(record, runtime, args);
+      } finally {
+        if (requested?.status !== "selected") closeJourneyASnowflakeSession(record.case_id);
+      }
+      if (requested.status !== "selected") return textResult(requested);
+      ({accountId, accountName} = requested);
+    } else if (reuseBrief) {
+      const selection = meetingOutreachAccountSelection(args.account_brief_ref, runtime);
+      if (!selection) {
+        throw new BetaError("OUTREACH_ACCOUNT_BRIEF_SELECTION_UNAVAILABLE", "Use a fresh verified in-book account selection for Outreach.");
+      }
+      if (selection.accountName.toUpperCase() !== args.account_name.trim().toUpperCase()) {
+        throw new BetaError("OUTREACH_ACCOUNT_BRIEF_NAME_MISMATCH", "This Meeting Prep reference belongs to a different account.");
+      }
+      ({ accountId, accountName } = selection);
+      reusedExpiry = selection.expiresAt;
+    } else if (named) {
+      const pilotSelection = namedAccountPilot.selection({
+        owner: runtime.testerId, ref: args.named_account_ref, accountName: args.account_name,
+      });
+      if (pilotSelection) {
+        ({ accountId, accountName } = pilotSelection);
+        reusedExpiry = pilotSelection.expiresAt;
+      } else {
+        const sql = buildMeetingPrepAccountScopeSql({ accountName: args.account_name });
+        const policy = readJson(sourceConnectionPolicyPath).snowflake;
+        try {
+          const rows = await journeyASnowflakeSession(record.case_id, policy.connection_name).query(sql, { timeoutMs: 25_000 });
+          const match = resolveMeetingPrepBriefAccount(rows);
+          if (match.status !== "selected") {
+            closeJourneyASnowflakeSession(record.case_id);
+            const limited = match.accounts && match.account_match_count > match.accounts.length;
+            return textResult({
+              ...match,
+              ...(limited ? { source_limit_reached: true,
+                source_limit_warning: `The lookup returned ${match.accounts.length} of ${match.account_match_count} matches. Give a more specific account name.` } : {}),
+              next_action: match.status === "account_selection_required"
+                ? "Choose the exact account name before starting contact research."
+                : "This account was not found in your book. For coverage or escalation, use the requested named account with allow_outside_book.",
+            });
+          }
+          accountId = match.accountId;
+          const row = rows.find(item => (item.ACCOUNT_ID ?? item.account_id) === accountId);
+          accountName = row?.ACCOUNT_NAME ?? row?.account_name ?? accountName;
+        } catch (error) {
+          closeJourneyASnowflakeSession(record.case_id);
+          if (error?.code === "SNOWFLAKE_SESSION_TIMEOUT") {
+            throw new BetaError("OUTREACH_ACCOUNT_LOOKUP_TIMEOUT", "The account lookup reached its 25-second read limit before contact research could start.");
+          }
+          if (error?.code === "MEETING_PREP_SCOPE_UNAVAILABLE") {
+            throw new BetaError("OUTREACH_ACCOUNT_SCOPE_UNAVAILABLE", "The signed-in user did not match one CSM profile. Check the account scope before contact research.");
+          }
+          throw error;
+        }
+      }
+    }
+    const accountRefDigest = crypto.createHash("sha256").update(`account:${accountId}`).digest("hex");
     if (record.journey_state?.account_ref_digest && record.journey_state.account_ref_digest !== accountRefDigest) {
       throw new BetaError("CROSS_JOURNEY_ACCOUNT_MISMATCH", "The selected account does not match the account already bound to this case.");
     }
+    const accountSelectionRef = crypto.randomUUID();
+    const selectionOrigin = named ? "account_question" : args.selection_origin;
     activeJourneyAAccountSelections.set(accountSelectionRef, {
       caseId: record.case_id,
       testerId: runtime.testerId,
-      accountId: args.account_runtime_id,
-      accountName: "Selected account",
+      accountId,
+      accountName,
       accountRefDigest,
-      selectionOrigin: args.selection_origin,
-      expiresAt: Date.now() + JOURNEY_A_RUNTIME_SELECTION_TTL_MS,
+      selectionOrigin,
+      timelineScopeVerified: named,
+      scopeWarning: requested?.scopeWarning,
+      selectedCta: requested?.selectedCta, workItemRef: requested?.workItemRef,
+      expiresAt: reusedExpiry ?? Date.now() + JOURNEY_A_RUNTIME_SELECTION_TTL_MS,
     });
     return textResult({
       status: "selected",
       account_selection_ref: accountSelectionRef,
       account_ref_digest: accountRefDigest,
-      selection_origin: args.selection_origin,
-      next_action: "Run the account and contact-evidence reads. No CTA is required.",
+      selection_origin: selectionOrigin,
+      ...(requested ? {scope_warning: requested.scopeWarning, selected_cta: requested.selectedCta,
+        renewal_suggestion_available: choiceForSelection({...requested, open: Boolean(requested.selectedCta)}, false).applies} : {}),
+      ...(named ? { account_display_name: accountName } : {}),
+      ...(reuseBrief ? { source_selection_reused: true } : {}),
+      continuation_request: {
+        tool: "beta_run_journey_a_contact_evidence",
+        arguments: { case_id: record.case_id, account_selection_ref: accountSelectionRef },
+      },
+      next_action: "Start contact and account research for this selection.",
     });
   }
   if (name === "beta_run_journey_a_contact_evidence") {
@@ -3397,6 +4091,9 @@ async function callTool(name, args = {}) {
       : activeJourneyAAccountSelections.get(selectionKey));
     if (!selection) {
       throw new BetaError("ACCOUNT_SELECTION_EXPIRED", "Select the account again from a fresh approved source read before account evidence can run.");
+    }
+    if (args.account_selection_ref && (selection.caseId !== record.case_id || selection.testerId !== runtime.testerId)) {
+      throw new BetaError("ACCOUNT_SELECTION_CASE_MISMATCH", "This account selection belongs to a different outreach case.");
     }
     // Selection bindings contain a raw account identifier. They are one-use
     // and cleared before any source read starts.
@@ -3439,17 +4136,43 @@ async function callTool(name, args = {}) {
     });
     if (selectedManagerAccount) updated.account_scope = 'manager_selected_account';
     writeCase(updated);
-    activeJourneyAContactEvidenceRuns.set(contactEvidenceRunId, {
+    const evidenceRun = {
       caseId: record.case_id,
       testerId: runtime.testerId,
       accountRefDigest,
       accountId: selection.accountId,
       coreEvidence,
-      workItemRef: args.work_item_ref || null,
+      workItemRef: args.work_item_ref || selection.workItemRef || null,
+      scopeWarning: selection.scopeWarning,
+      selectedCta: selection.selectedCta || (selection.ctaTitle ? {
+        title:selection.ctaTitle, priority:selection.priority, status:selection.ctaStatus,
+        action_deadline:selection.actionDeadline, due_at:selection.ctaDueAt,
+      } : null),
       expiresAt: Date.now() + JOURNEY_A_RUNTIME_SELECTION_TTL_MS,
-    });
+    };
+    activeJourneyAContactEvidenceRuns.set(contactEvidenceRunId, evidenceRun);
+    const contactCheckedAt = updated.journey_state.contexts.journey_a.contact_verification.checked_at;
+    const contactRunDigest = crypto.createHash("sha256").update(contactEvidenceRunId).digest("hex");
+    const accountTimeline = args.include_account_timeline === true ? startAccountTimeline({
+      ownerRef: runtime.testerId, scopeKey: "outreach:" + contactEvidenceRunId,
+      ...(selectedManagerAccount || args.work_item_ref || selection.timelineScopeVerified
+        ? { selection }
+        : { readSelection: () => resolveInBookTimelineAccount(buildMeetingPrepCaseAccountScopeSql(accountRefDigest), { expectedId: selection.accountId }) }),
+      isCurrent: () => {
+        if (evidenceRun.expiresAt <= Date.now()) return false;
+        const current = readCase(record.case_id);
+        const verification = current.journey_state?.contexts?.journey_a?.contact_verification;
+        return current.tester_id === runtime.testerId
+          && current.journey_state?.account_ref_digest === accountRefDigest
+          && (verification?.checked_at === contactCheckedAt || verification?.completed_evidence_digest === contactRunDigest);
+      },
+    }) : null;
+    evidenceRun.accountTimelineRef = accountTimeline?.account_timeline_ref;
     return textResult({
       status: contactReadStatus(recommendations, coreEvidence.source_states, "contact_shortlist_ready"),
+      ...(selection.scopeWarning ? {scope_warning: selection.scopeWarning} : {}),
+      ...(evidenceRun.selectedCta ? {selected_cta: evidenceRun.selectedCta} : {}),
+      ...(accountTimeline ? { account_timeline: accountTimeline } : {}),
       contact_evidence_run_id: contactEvidenceRunId,
       candidate_count: coreEvidence.contacts.length,
       source_states: coreEvidence.source_states,
@@ -3457,6 +4180,7 @@ async function callTool(name, args = {}) {
       brief: coreEvidence.brief,
       ...publicContactRecommendations(recommendations),
       outreach_pack: buildOutreachPack({
+        cta: evidenceRun.selectedCta,
         brief: coreEvidence.brief,
         contacts: recommendations.prioritized_contacts,
         sourceStates: coreEvidence.source_states,
@@ -3563,11 +4287,12 @@ async function callTool(name, args = {}) {
       throw new BetaError("INVALID_CASE_KIND", "Create an authorized Account Prioritization and Outreach case before choosing renewal preparation.");
     }
     pruneJourneyARuntimeState();
+    if (args.work_item_ref === undefined) {
+      return textResult(renewalPreparationChoice(null,{ explicitlyRequested: args.explicitly_requested === true }));
+    }
     const selection = activeJourneyAQueueSelections.get(queueSelectionKey(record.case_id, args.work_item_ref));
-    if (!selection) throw new BetaError("ACCOUNT_SELECTION_EXPIRED", "Refresh the CTA queue and select the renewal CTA again.");
-    return textResult(renewalPreparationChoice({ priority: selection.priority, cta_title: selection.ctaTitle }, {
-      explicitlyRequested: args.explicitly_requested === true,
-    }));
+    if (!selection) throw new BetaError("ACCOUNT_SELECTION_EXPIRED", "Select the task again or request a brief for the named account.");
+    return textResult(choiceForSelection(selection, args.explicitly_requested));
   }
   if (name === "beta_prepare_renewal_conversation_brief") {
     validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
@@ -3580,18 +4305,49 @@ async function callTool(name, args = {}) {
       throw new BetaError(
         "RENEWAL_ACCOUNT_ALREADY_ACTIVE",
         "Finish, skip, or retry later for the current renewal account before starting another one. Each account has its own evidence and draft decision.",
-        { renewal_conversation_run_id: activeRenewal[0], selected_account: activeRenewal[1].selectedCta.account },
+        { renewal_conversation_run_id: activeRenewal[0], selected_account: activeRenewal[1].accountName },
       );
     }
-    const selectionKey = queueSelectionKey(record.case_id, args.work_item_ref);
-    const selection = activeJourneyAQueueSelections.get(selectionKey);
-    if (!selection) throw new BetaError("ACCOUNT_SELECTION_EXPIRED", "Refresh the CTA queue and select the renewal CTA again.");
-    if (!isRenewalCta({ priority: selection.priority, cta_title: selection.ctaTitle })) {
-      throw new BetaError("RENEWAL_CTA_REQUIRED", "The Renewal Conversation Brief is available only for a selected P0–P4 renewal CTA.");
+    const explicit = args.explicitly_requested === true;
+    const named = args.account_name !== undefined;
+    if (named === (args.work_item_ref !== undefined) || (!named && args.cta_request !== undefined)
+        || (named && args.named_account_ref !== undefined)) {
+      throw new BetaError("INVALID_RENEWAL_SELECTION", "Use a named account with an optional task, or one current queue selection.");
     }
-    activeJourneyAQueueSelections.delete(selectionKey);
+    if (named && !explicit) throw new BetaError("RENEWAL_REQUEST_REQUIRED", "Start an account-based renewal brief only on explicit request.");
+    const selectionKey = named ? null : queueSelectionKey(record.case_id, args.work_item_ref);
+    let selection;
+    if (named) {
+      try {
+        selection = await requestedWork(record, runtime, args);
+      } catch (error) {
+        closeJourneyASnowflakeSession(record.case_id);
+        throw error;
+      }
+      if (selection.status !== "selected") {
+        closeJourneyASnowflakeSession(record.case_id);
+        return textResult(selection);
+      }
+      const current = readCase(record.case_id);
+      if (current.revision !== record.revision || activeRenewalRunForCase({caseId: record.case_id, testerId: runtime.testerId})) {
+        throw new BetaError("STALE_CASE_REVISION", "The case changed during lookup. Resume the current review.");
+      }
+    } else {
+      selection = activeJourneyAQueueSelections.get(selectionKey);
+      if (!selection) throw new BetaError("ACCOUNT_SELECTION_EXPIRED", "Refresh the selected task or request the brief by account name.");
+      if (!explicit && !choiceForSelection(selection, false).applies) {
+        throw new BetaError("RENEWAL_REQUEST_REQUIRED", "The selected task is not a renewal. Prepare renewal material only on explicit request.");
+      }
+    }
+    const verifiedAccount = args.named_account_ref
+      ? namedAccountPilot.forSelectedCta({ owner: runtime.testerId, ref: args.named_account_ref, selection }) : null;
+    const accountId = verifiedAccount?.accountId ?? selection.accountId;
+    const accountRefDigest = crypto.createHash("sha256").update("account:" + accountId).digest("hex");
+    if (record.journey_state?.account_ref_digest && record.journey_state.account_ref_digest !== accountRefDigest) {
+      throw new BetaError("CROSS_JOURNEY_ACCOUNT_MISMATCH", "Use a separate case for a different account.");
+    }
+    if (selectionKey) activeJourneyAQueueSelections.delete(selectionKey);
     const updated = structuredClone(record);
-    const accountRefDigest = crypto.createHash("sha256").update(`account:${selection.accountId}`).digest("hex");
     updated.revision += 1;
     updated.approvals = [];
     updated.status = "in_review";
@@ -3601,7 +4357,7 @@ async function callTool(name, args = {}) {
       evidence_state: "collecting",
       source_states: { account_context: "pending", rba_metrics: "pending", guide_knowledge_views: "pending" },
       source_gap_codes: [],
-      selected_cta_urgency: selection.urgency,
+      selected_cta_urgency: selection.urgency ?? null,
       slide_count: 3,
       approvals: [],
       raw_customer_content_retained: false,
@@ -3616,14 +4372,19 @@ async function callTool(name, args = {}) {
       testerId: runtime.testerId,
       revision: updated.revision,
       state: "collecting",
-      selectedCta: {
+      accountName: selection.accountName,
+      scopeWarning: selection.scopeWarning ?? null,
+      selectedCta: !selection.ctaTitle ? null : {
+        ...(selection.selectedCta || {}),
         account: selection.accountName,
         priority: selection.priority,
         title: selection.ctaTitle,
         status: selection.ctaStatus,
         created_at: selection.createdAt,
         action_deadline: selection.actionDeadline,
+        due_at: selection.ctaDueAt,
         urgency: renewalCtaDeadlineStatus({
+          priority: selection.priority,
           status: selection.ctaStatus,
           action_deadline: selection.actionDeadline,
         }),
@@ -3634,8 +4395,34 @@ async function callTool(name, args = {}) {
     activeRenewalConversationRuns.set(runId, run);
     run.startedAt = Date.now();
     run.stageStartedAt = run.startedAt;
+    if (args.native_connector_pilot === true && !named && choiceForSelection(selection, false).applies) {
+      const pilot = { accountId: selection.accountId, accountName: selection.accountName,
+        initialRevision: run.revision, revision: run.revision, gainsight: null, timelineOnly: args.native_pilot_timeline_only === true };
+      run.nativeConnectorPilot = pilot;
+      try {
+        pilot.gainsight = createRenewalGainsightPilot({
+          accountId: selection.accountId, ctaId: selection.ctaId, accountName: selection.accountName,
+          baseline: { title: selection.ctaTitle, status: selection.ctaStatus, priority: selection.priority,
+            dueAt: selection.ctaDueAt, ownerId: selection.ownerId, asOf: selection.observedAt },
+          startedAt: run.startedAt, timelineOnly: pilot.timelineOnly,
+        });
+      } catch (error) {
+        if (error?.code !== "RENEWAL_GAINSIGHT_SCOPE_INVALID") throw error;
+      }
+    }
+    const accountTimeline = args.include_account_timeline === true && !run.nativeConnectorPilot ? startAccountTimeline({
+      ownerRef: runtime.testerId, selection, scopeKey: "renewal:" + runId,
+      isCurrent: () => {
+        if (activeRenewalConversationRuns.get(runId) !== run || run.expiresAt <= Date.now()) return false;
+        const current = readCase(record.case_id);
+        return current.tester_id === runtime.testerId
+          && current.renewal_conversation?.account_ref_digest === accountRefDigest
+          && current.renewal_conversation?.run_ref_digest === renewalRunDigest(runId);
+      },
+    }) : null;
+    run.accountTimelineRef = accountTimeline?.account_timeline_ref;
     run.evidencePromise = readRenewalConversationEvidenceWithSession({
-      accountId: selection.accountId,
+      accountId,
       selectedCta: run.selectedCta,
       session: journeyASnowflakeSession(record.case_id, readJson(sourceConnectionPolicyPath).snowflake.connection_name),
       onProgress: (progress) => {
@@ -3682,6 +4469,9 @@ async function callTool(name, args = {}) {
         // Binding changed account truth can issue a new revision. Adopt only
         // this run's successfully persisted binding, not a later case revision
         // observed by a getter; stale or concurrent reviews must still stop.
+        if (run.nativeConnectorPilot?.revision === run.revision) {
+          run.nativeConnectorPilot.revision = refreshed.revision;
+        }
         run.revision = refreshed.revision;
       }
       return evidence;
@@ -3730,11 +4520,60 @@ async function callTool(name, args = {}) {
       revision: updated.revision,
       selected_cta: run.selectedCta,
       notice_after_seconds: RENEWAL_EVIDENCE_NOTICE_MS / 1000,
+      ...(accountTimeline ? { account_timeline: accountTimeline } : {}),
+      account_identity_source: named ? selection.account_scope : verifiedAccount ? "verified_account_reused" : "selected_cta",
+      scope_warning: run.scopeWarning,
+      ...(!run.nativeConnectorPilot && args.native_connector_pilot === true ? {pilot_notice:"The optional connector pilot needs a verified renewal queue selection. Continuing the requested brief without it."} : {}),
+      ...(run.nativeConnectorPilot ? {
+        first_usable_answer: {
+          selected_account: selection.accountName, priority: selection.priority,
+          cta_title: selection.ctaTitle, cta_status: selection.ctaStatus,
+          outcome_due_at: selection.ctaDueAt || null,
+          observed_at: selection.observedAt || null,
+        },
+        native_connector_pilot: renewalNativeConnectorState(run, { includeRequests: true }),
+      } : {}),
       continuation_request: { tool: "beta_continue_renewal_preparation", arguments: {
         case_id: updated.case_id, renewal_conversation_run_id: runId, wait_seconds: 25,
       } },
       next_action: "Continue waiting automatically. Do not ask the CSM to send another message or start contact research.",
     });
+  }
+  if (["beta_get_renewal_native_connector_pilot", "beta_accept_renewal_native_connector_result", "beta_start_renewal_beacon_check"].includes(name)) {
+    validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
+    const runId = args.renewal_conversation_run_id;
+    const run = renewalRunFor({ caseId: record.case_id, runId, testerId: runtime.testerId });
+    const pilot = run.nativeConnectorPilot;
+    if (!pilot) throw new BetaError("RENEWAL_NATIVE_PILOT_NOT_ENABLED", "Use the explicitly opted-in renewal connector pilot.");
+    const initialGainsightResult = name === "beta_accept_renewal_native_connector_result" && args.provider === "gainsight"
+      && args.revision === pilot.initialRevision;
+    if (record.revision !== run.revision || pilot.revision !== run.revision
+      || (args.revision !== run.revision && !initialGainsightResult)
+      || record.renewal_conversation?.run_ref_digest !== renewalRunDigest(runId)) {
+      throw new BetaError("STALE_CASE_REVISION", "Use the current renewal connector request and review revision.");
+    }
+    if (name === "beta_get_renewal_native_connector_pilot" && args.recheck_timeline === true && pilot.gainsight) {
+      recheckRenewalGainsightTimeline(pilot.gainsight);
+    }
+    if (name === "beta_start_renewal_beacon_check") {
+      const offer = !pilot.timelineOnly && run.evidence ? renewalBeaconOffer({ evidence: run.evidence, accountName: pilot.accountName }) : null;
+      startRenewalBeaconCheck(pilot, { question: args.question, offer });
+    }
+    if (name === "beta_accept_renewal_native_connector_result") {
+      if (!["gainsight", "beacon"].includes(args.provider)
+        || !["ok", "unavailable", "sign_in_required", "timed_out", "failed", "not_started", "not_authorized"].includes(args.source_status)) {
+        throw new BetaError("INVALID_INPUT", "Return the issued connector’s result and actual read outcome.");
+      }
+      const result = { request_ref: args.request_ref, source_status: args.source_status, result: args.result };
+      if (args.provider === "gainsight") {
+        if (!pilot.gainsight) throw new BetaError("RENEWAL_GAINSIGHT_SCOPE_INVALID", "Gainsight is unavailable for this renewal selection.");
+        acceptRenewalGainsightResult(pilot.gainsight, { ...result, source_status: result.source_status === "failed" ? "unavailable" : result.source_status });
+      } else {
+        const status = ["not_started", "not_authorized"].includes(result.source_status) ? "unavailable" : result.source_status;
+        acceptRenewalBeaconResult(pilot, { ...result, source_status: status });
+      }
+    }
+    return textResult(renewalNativeConnectorState(run, { includeRequests: true }));
   }
   if (name === "beta_continue_renewal_preparation") {
     validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
@@ -3744,6 +4583,8 @@ async function callTool(name, args = {}) {
       getRun: () => { pruneJourneyARuntimeState(); return renewalRunFor({ caseId: record.case_id,
         runId: args.renewal_conversation_run_id, testerId: runtime.testerId }); },
       getCase: () => readCase(record.case_id), projectEvidence: run => renewalCsmEvidence(run),
+      nativeConnectorState: renewalNativeConnectorState,
+      accountTimelineMetadata: run => accountTimelineMetadata(runtime.testerId, run.accountTimelineRef),
       createChart: ({ display, chartId, ...scope }) => temporaryAccountBriefChartFiles.create(accountBriefChartResult(display, chartId), scope),
     });
   }
@@ -3891,8 +4732,9 @@ async function callTool(name, args = {}) {
     run.deckContent.content_status = "frozen_for_review";
     return textResult({ status: "review_ready", revision: record.revision, renewal_conversation_run_id: args.renewal_conversation_run_id,
       renewal_deck_content: run.deckContent, native_fit_receipt: fitted.receipt,
+      reviewed_content_digest: updated.renewal_conversation.deck_content_digest,
       review_window: renewalReviewWindow(run),
-      next_action: "Show the exact customer_slides for wording review, not the longer CSM annual review context. Record explicit identity, evidence, hypothesis and customer-content approvals in order. Draft authorization and rendered human review remain separate." });
+      next_action: "Show the complete brief and exact proposed customer_slides. Ask once: Approve this content and create the private renewal deck? A clear create-with-this-content instruction covers all displayed review decisions and private creation. Call beta_render_renewal_conversation_brief with both booleans true and this reviewed_content_digest; never repeat separate review questions. Rendered visual review remains required before customer use." });
   }
   if (name === "beta_revise_renewal_customer_copy") {
     pruneJourneyARuntimeState();
@@ -3970,7 +4812,7 @@ async function callTool(name, args = {}) {
     updated.updated_at = new Date().toISOString();
     writeCase(updated);
     activeRenewalConversationRuns.delete(args.renewal_conversation_run_id);
-    return textResult({ status: args.decision, selected_cta: run.selectedCta, next_action: args.decision === "retry_later" ? "Retry this selected account later from a fresh CTA selection." : "This renewal account was skipped. You can select another account." });
+    return textResult({ status: args.decision, selected_cta: run.selectedCta, next_action: args.decision === "retry_later" ? "Retry with a fresh account or task selection." : "This renewal account was skipped. You can select another account." });
   }
   if (name === "beta_record_renewal_conversation_approval") {
     pruneJourneyARuntimeState();
@@ -4006,9 +4848,11 @@ async function callTool(name, args = {}) {
     if (args.private_draft_authorized !== true) throw new BetaError("DRAFT_NOT_AUTHORIZED", "Private draft creation was not explicitly authorized.");
     const renewal = record.renewal_conversation;
     if (!renewal || record.revision !== args.revision) throw new BetaError("STALE_CASE_REVISION", "Prepare and review the current Renewal Conversation Brief before rendering.");
-    const completed = new Set(renewal.approvals.map((approval) => approval.gate));
-    const missing = RENEWAL_CONVERSATION_REVIEW_GATES.filter((gate) => !completed.has(gate));
-    if (missing.length) throw new BetaError("REVIEW_INCOMPLETE", "Complete the lightweight renewal review before creating the private draft.", { missing });
+    if (args.reviewed_content_approved !== true) {
+      const completed = new Set(renewal.approvals.map((approval) => approval.gate));
+      const missing = RENEWAL_CONVERSATION_REVIEW_GATES.filter((gate) => !completed.has(gate));
+      if (missing.length) throw new BetaError("REVIEW_INCOMPLETE", "Complete the lightweight renewal review before creating the private draft.", { missing });
+    }
     pruneJourneyARuntimeState();
     const found = [...activeRenewalConversationRuns.entries()].find(([, value]) => value.caseId === record.case_id && value.testerId === runtime.testerId && value.revision === record.revision);
     if (!found) throw new BetaError("RENEWAL_REVIEW_RUN_EXPIRED", "The reviewed renewal brief is no longer in memory. Prepare it again; no customer data was saved.");
@@ -4020,10 +4864,10 @@ async function callTool(name, args = {}) {
       throw new BetaError("RENEWAL_CONTENT_SELECTION_REQUIRED", "Select and freeze the current customer wording before creating a private renewal draft.");
     }
     assertRenewalNativePreflight({ receipt: renewal.native_fit_receipt, inventory: run.nativeFitInventory, caseRecord: record, ownerRef: runtime.testerId, deckContent: run.deckContent });
-    const deckContentDigest = crypto.createHash("sha256").update(JSON.stringify(run.deckContent.customer_slides)).digest("hex");
-    if (renewal.deck_content_digest !== deckContentDigest) {
-      throw new BetaError("RENEWAL_CONTENT_RECEIPT_MISMATCH", "The frozen renewal wording no longer matches the current review record. Select it again before rendering.");
-    }
+    const authorizedRecord = authorizeRenewalDraft({ caseRecord: record, run, revision: args.revision,
+      privateDraftAuthorized: args.private_draft_authorized,
+      reviewedContentApproved: args.reviewed_content_approved,
+      reviewedContentDigest: args.reviewed_content_digest });
     const bridgeInput = {
       mode: "build",
       artifactKind: "renewal_conversation_brief",
@@ -4039,8 +4883,9 @@ async function callTool(name, args = {}) {
     };
     assertRenewalConversationRendererRequest({ rendererBaseline: RENEWAL_CONVERSATION_RENDERER_BASELINE, bridgeInput });
     const envelope = { schemaVersion: "1.0", packageVersion: runtime.manifest.package_version, rendererBaseline: RENEWAL_CONVERSATION_RENDERER_BASELINE, operatorRef: runtime.testerId, privateDraftAuthorized: true, releaseComponents: expectedReleaseComponents(), bridgeInput };
+    writeCase(authorizedRecord);
     if (runtime.limitedBetaRuntime?.renderer_mode === "manual_bound_script") {
-      const updated = structuredClone(record);
+      const updated = structuredClone(authorizedRecord);
       updated.renewal_conversation.evidence_state = "draft_action_pending";
       updated.renewal_conversation.draft_handoff_receipt = createRenewalDraftHandoff(updated);
       updated.updated_at = new Date().toISOString();
@@ -4059,13 +4904,13 @@ async function callTool(name, args = {}) {
     }
     const result = await invokeAppsScriptRenderer({ configPath: ownerRendererConfigPath, clientPath: ownerGoogleOAuthClientPath, tokenPath: ownerGoogleTokenPath, envelope });
     if (!result?.presentationId || result.privateDraft !== true) throw new BetaError("RENDERER_RESULT_INVALID", "The renewal renderer did not return a private draft.");
-    const updated = structuredClone(record);
+    const updated = structuredClone(authorizedRecord);
     updated.renewal_conversation.evidence_state = "draft_created";
     updated.renewal_conversation.draft_handoff_receipt = createRenewalDraftHandoff(updated);
     updated.updated_at = new Date().toISOString();
     writeCase(updated);
     activeRenewalConversationRuns.delete(runId);
-    return textResult({ status: "draft_created", draft_receipt_ref: updated.renewal_conversation.draft_handoff_receipt.receipt_ref, revision: record.revision, private_draft: { presentation_id: result.presentationId, open_url: `https://docs.google.com/presentation/d/${encodeURIComponent(result.presentationId)}/edit`, customer_shared: false }, next_action: "Review the rendered private draft, then explicitly confirm creation and rendered review to complete this workflow." });
+    return textResult({ status: "draft_created", draft_receipt_ref: updated.renewal_conversation.draft_handoff_receipt.receipt_ref, revision: record.revision, private_draft: { presentation_id: result.presentationId, open_url: `https://docs.google.com/presentation/d/${encodeURIComponent(result.presentationId)}/edit`, customer_shared: false }, next_action: "Return the private deck for visual review before customer use. Do not ask to approve unchanged wording again. Record rendered review only after the CSM actually reviews the slides." });
   }
   if (name === "beta_complete_renewal_conversation") {
     pruneJourneyARuntimeState();
@@ -4080,14 +4925,35 @@ async function callTool(name, args = {}) {
       status: args.outcome,
       already_completed: alreadyCompleted,
       completion_basis: updated.renewal_conversation.completion_basis,
-      next_action: "This renewal account is closed. You can select one other renewal CTA when you are ready.",
+      next_action: "This renewal account is closed. You can select another account or task when ready.",
     });
   }
   if (name === "beta_continue_journey_a_contact_evidence") {
+    const properties = tools.find(tool => tool.name === name).inputSchema.properties;
+    if (Object.keys(args).some(key => !Object.hasOwn(properties, key))) {
+      throw new BetaError("INVALID_INPUT", "Use the case and evidence run references for this read. Compose names and email wording in chat.");
+    }
     pruneJourneyARuntimeState();
-    let evidenceRun = activeJourneyAContactEvidenceRuns.get(args.contact_evidence_run_id);
+    const evidenceRun = activeJourneyAContactEvidenceRuns.get(args.contact_evidence_run_id);
     if (!evidenceRun || evidenceRun.caseId !== record.case_id || evidenceRun.testerId !== runtime.testerId) {
-      throw new BetaError("CONTACT_EVIDENCE_RUN_EXPIRED", "The contact-evidence run is unavailable. Start it again from a fresh account selection.");
+      throw new BetaError("CONTACT_EVIDENCE_RUN_EXPIRED", args.preview_context_only === true
+        ? "Use the account facts already shown in chat to write the draft."
+        : "The contact-evidence run is unavailable. Select the account again for fresh research.");
+    }
+    if (args.preview_context_only === true) {
+      if (record.journey_state?.account_ref_digest && record.journey_state.account_ref_digest !== evidenceRun.accountRefDigest) {
+        throw new BetaError("CROSS_JOURNEY_ACCOUNT_MISMATCH", "Use evidence from the account selected in this case.");
+      }
+      const cached = evidenceRun.slowEvidence ?? evidenceRun.fastEvidence ?? evidenceRun.coreEvidence;
+      return textResult({
+        status: "chat_preview_context",
+        contact_evidence_run_id: args.contact_evidence_run_id,
+        brief: cached.brief,
+        source_states: cached.source_states,
+        source_gap_codes: cached.source_gap_codes,
+        ...OUTREACH_CHAT_PREVIEW,
+        next_action: OUTREACH_CHAT_PREVIEW.chat_preview_instruction,
+      });
     }
     if (!evidenceRun.fastEvidence) {
       let fastEvidence;
@@ -4162,6 +5028,8 @@ async function callTool(name, args = {}) {
       const recommendations = recommendContacts(evidenceRun.coreEvidence.contacts, fastEvidence.source_states);
       return textResult({
         status: contactReadStatus(recommendations, fastEvidence.source_states, "brief_and_contacts_ready"),
+        ...(evidenceRun.scopeWarning ? {scope_warning:evidenceRun.scopeWarning} : {}),
+        ...accountTimelineMetadata(runtime.testerId, evidenceRun.accountTimelineRef),
         contact_evidence_run_id: args.contact_evidence_run_id,
         source_states: fastEvidence.source_states,
         source_gap_codes: fastEvidence.source_gap_codes,
@@ -4169,6 +5037,7 @@ async function callTool(name, args = {}) {
         brief: fastEvidence.brief,
         ...publicContactRecommendations(recommendations),
         outreach_pack: buildOutreachPack({
+          cta: evidenceRun.selectedCta,
           brief: fastEvidence.brief,
           contacts: recommendations.prioritized_contacts,
           sourceStates: fastEvidence.source_states,
@@ -4177,6 +5046,7 @@ async function callTool(name, args = {}) {
         }),
         source_progress: outreachEvidenceProgress(startedRun),
         relationship_context_state: "managed_internally",
+        ...OUTREACH_CHAT_PREVIEW,
         user_notice: recommendations.contacts.length
           ? "The account brief and measured support trends are ready with the suggested contacts. Optional relationship context does not block this result."
           : recommendations.prioritized_contacts.length
@@ -4194,6 +5064,7 @@ async function callTool(name, args = {}) {
       return textResult({
         status: evidenceRun.coreEvidence.source_states.contact_details && evidenceRun.coreEvidence.source_states.contact_details !== "checked"
           ? "contact_details_pending" : "relationship_context_pending",
+        ...accountTimelineMetadata(runtime.testerId, evidenceRun.accountTimelineRef),
         contact_evidence_run_id: args.contact_evidence_run_id,
         source_states: evidenceRun.fastEvidence.source_states,
         source_gap_codes: evidenceRun.fastEvidence.source_gap_codes,
@@ -4204,6 +5075,7 @@ async function callTool(name, args = {}) {
         source_progress: outreachEvidenceProgress(evidenceRun),
         next_check_after_seconds: 20,
         relationship_context_state: "managed_internally",
+        ...OUTREACH_CHAT_PREVIEW,
         next_action: recommendations.contacts.length
           ? "Keep the ranked shortlist and measured metrics visible. Continue this same read in about 20 seconds and report source_progress; do not start another read."
           : recommendations.prioritized_contacts.length
@@ -4215,6 +5087,7 @@ async function callTool(name, args = {}) {
       const recommendations = recommendContacts(evidenceRun.coreEvidence.contacts, evidenceRun.fastEvidence.source_states);
       return textResult({
         status: "relationship_context_unavailable",
+        ...accountTimelineMetadata(runtime.testerId, evidenceRun.accountTimelineRef),
         contact_evidence_run_id: args.contact_evidence_run_id,
         candidate_count: evidenceRun.coreEvidence.contacts.length,
         ...publicContactRecommendations(recommendations),
@@ -4229,6 +5102,7 @@ async function callTool(name, args = {}) {
         source_durations_ms: evidenceRun.fastEvidence.source_durations_ms,
         brief: evidenceRun.fastEvidence.brief,
         relationship_context_state: "unavailable",
+        ...OUTREACH_CHAT_PREVIEW,
         next_action: recommendations.contacts.length
           ? "Show the ranked shortlist and preserved metrics with the supporting source gaps. Do not start a new account selection."
           : recommendations.prioritized_contacts.length
@@ -4275,11 +5149,13 @@ async function callTool(name, args = {}) {
     const hasSourceGaps = evidence.source_gap_codes.length > 0;
     return textResult({
       status: contactReadStatus(recommendations, evidence.source_states, "brief_and_contacts_ready"),
+      ...accountTimelineMetadata(runtime.testerId, evidenceRun.accountTimelineRef),
       contact_evidence_run_id: args.contact_evidence_run_id,
       candidate_count: evidence.contacts.length,
       brief: evidence.brief,
       ...publicContactRecommendations(recommendations),
-      outreach_pack: buildOutreachPack({ brief: evidence.brief, contacts: recommendations.prioritized_contacts,
+      ...(evidenceRun.scopeWarning ? {scope_warning:evidenceRun.scopeWarning} : {}),
+      outreach_pack: buildOutreachPack({ cta:evidenceRun.selectedCta, brief: evidence.brief, contacts: recommendations.prioritized_contacts,
         sourceStates: evidence.source_states, sourceGaps: evidence.source_gap_codes,
         status: contactReadStatus(recommendations, evidence.source_states, "brief_and_contacts_ready") }),
       source_states: evidence.source_states,
@@ -4299,8 +5175,8 @@ async function callTool(name, args = {}) {
       next_action: recommendations.contacts.length
         ? "Show the account brief, suggested contacts and source gaps. Execute completion_request to attach this evidence without approval or another source read, then review the account before preparing an email. If Gmail metadata was actually checked, record its true state instead of the unrequested default."
         : recommendations.prioritized_contacts.length
-          ? "Show the contact priorities and their unresolved detail states with the account brief. Only a verified recipient can proceed to outreach approval."
-          : "Show the available account evidence and contact rejection reasons. A usable, reviewed contact is required before an outreach draft can proceed.",
+          ? "Show the contact priorities and their unresolved detail states with the account brief. For Gmail draft review, use a verified recipient."
+          : "Show the available account evidence and contact rejection reasons. For Gmail draft review, use a verified recipient.",
     });
   }
   if (name === "beta_complete_journey_a_contact_evidence") {
@@ -4397,8 +5273,10 @@ async function callTool(name, args = {}) {
       source_durations_ms: shortlistEvidence.sourceDurationsMs,
       gmail_metadata_message_count: args.gmail_metadata_message_count,
       brief: shortlistEvidence.brief,
+      ...(evidence.scopeWarning ? {scope_warning:evidence.scopeWarning} : {}),
       ...publicContactRecommendations(recommendations),
       outreach_pack: buildOutreachPack({
+        cta: evidence.selectedCta,
         brief: shortlistEvidence.brief,
         contacts: recommendations.prioritized_contacts,
         sourceStates: { ...shortlistEvidence.sourceStates, gmail_metadata: args.gmail_metadata_state },
@@ -4408,7 +5286,7 @@ async function callTool(name, args = {}) {
       next_action: recommendations.state === "ranked" || recommendations.state === "ranked_with_source_gaps"
         ? "Review the account brief and recommended contacts together. Each recommendation includes its evidence and rationale."
         : recommendations.prioritized_contacts.length
-          ? "Review the contact priorities and the detail-lookup gaps. The contacts remain visible, but no verified recipient is available for a draft."
+          ? "Review the contact priorities and detail-lookup gaps. Verify an address before Gmail draft review."
           : "Review the account brief and contact rejection reasons. No eligible named contact with a usable email address was returned, so no recipient is recommended from these records.",
     });
   }
@@ -4485,7 +5363,7 @@ async function callTool(name, args = {}) {
     }
     const references = args.contact_refs === undefined ? (args.contact_ref === undefined ? [] : [args.contact_ref]) : args.contact_refs;
     if (Array.isArray(references) && references.some(ref => typeof ref !== "string" || !/^[a-f0-9]{64}$/.test(ref))) {
-      throw new BetaError("INVALID_OUTREACH_RECIPIENT_REFERENCE", "Copy every complete contact_ref exactly from the existing verified contact shortlist; never shorten or reconstruct it. The current selection is unchanged. Correct this request from that shortlist; do not restart the case or contact read.");
+      throw new BetaError("INVALID_OUTREACH_RECIPIENT_REFERENCE", "For Gmail review, copy each complete contact_ref from the existing verified evidence. For chat copy, use the CSM’s supplied addressee directly.");
     }
     validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
     if (record.case_kind !== "real_authorized_journey_a") throw new BetaError("INVALID_CASE_KIND", "Select a contact from the native outreach account read first.");
@@ -4541,16 +5419,35 @@ async function callTool(name, args = {}) {
     return textResult({ ...publicCaseStatus(updated), workflow: publicJourneyStatus(updated) });
   }
   if (name === "beta_bind_recommendation_review_package") {
-    const refs = record.account_ref_digest ? recommendationRefs(args.recommendation_refs) : args.recommendation_refs || null;
+    let review = null;
+    if (record.account_ref_digest) {
+      if (!args.recommendation_rows) {
+        throw new BetaError("RECOMMENDATION_REVIEW_ROWS_REQUIRED", "Build the review with complete recommendation rows linked to the account brief and call findings.");
+      }
+      const { brief, context } = meetingPrepReviewEvidence(record, runtime);
+      review = buildMeetingPrepRecommendationReview({
+        accountIntelligence: brief.account_brief,
+        accountScope: brief.account_scope,
+        callFindings: context.findings,
+        callAt: context.callAt,
+        rows: args.recommendation_rows,
+      });
+    }
     const updated = bindRecommendationReviewPackage(record, {
-      reviewPackageDigest: args.review_package_digest,
-      sections: args.sections,
-      recommendationRefs: refs,
+      reviewPackageDigest: review?.reviewDigest ?? args.review_package_digest,
+      sections: review?.sections ?? args.sections,
+      reviewFormat: review ? "evidence_tables" : undefined,
+      recommendationRefs: review?.recommendationRefs ?? args.recommendation_refs ?? null,
       revision: args.revision,
       testerId: runtime.testerId,
     });
     writeCase(updated);
-    return textResult(publicCaseStatus(updated));
+    if (!review) return textResult(publicCaseStatus(updated));
+    return meetingPrepReviewResult(review.markdown, {
+      status: "recommendation_review_ready",
+      case_status: publicCaseStatus(updated),
+      review_digest: review.reviewDigest,
+    });
   }
   if (name === "beta_bind_derived_evidence") {
     validateRealBetaRuntime({ credentialState: runtime.limitedBetaRuntime, manifest: runtime.manifest });
@@ -4738,11 +5635,26 @@ async function callTool(name, args = {}) {
     return textResult(publicCaseStatus(updated));
   }
   if (name === "beta_record_approval") {
+    if (record.account_ref_digest && args.revision === record.revision && args.gate === nextGate(record)) {
+      if (args.gate === "evidence" && record.account_intelligence_core && record.derived_evidence) {
+        const { context } = meetingPrepReviewEvidence(record, runtime);
+        const review = context.evidenceReview;
+        if (!review || review.revision !== record.revision || review.briefDigest !== record.account_intelligence_core.content_digest ||
+            args.review_digest !== review.digest) {
+          throw new BetaError("MEETING_PREP_EVIDENCE_REVIEW_REQUIRED", "Show the full account and selected-call review, then record approval for that exact review.");
+        }
+      }
+      if (args.gate === "recommendations" && record.recommendation_review_package?.revision === record.revision &&
+          (record.recommendation_review_package.review_format !== "evidence_tables" || args.review_digest !== record.recommendation_review_package.digest)) {
+        throw new BetaError("MEETING_PREP_RECOMMENDATION_REVIEW_REQUIRED", "Show the complete recommendation tables, then record approval for that exact review.");
+      }
+    }
     const updated = approveGate(record, {
       gate: args.gate,
       revision: args.revision,
       testerId: runtime.testerId,
       note: args.note,
+      reviewDigest: record.account_ref_digest && ["evidence", "recommendations"].includes(args.gate) ? args.review_digest : undefined,
     });
     writeCase(updated);
     return textResult(publicCaseStatus(updated));
@@ -4804,7 +5716,11 @@ input.on("line", (line) => {
         protocolVersion: request.params?.protocolVersion || "2025-06-18",
         capabilities: { tools: {} },
         serverInfo: { name: installedPackageManifest.name, version: installedPackageManifest.version },
-        instructions: "ISMA setup uses the complete dependency checklist and the same approved installation job through verification. In manager mode, use bounded manager account search and the exact returned selection under actual source permissions; no book or role is inherited. Gmail signatures are applied by the user with Insert signature in Gmail after an approved unsent draft is saved. Never capture a signature, create a signature test draft or block drafting on a local profile. " + "For outreach, execute the finished contact read's completion_request to attach the same native account evidence. It returns the revision to use; never invent a CrossJourneyContextV1 or manual context digest. This is evidence completion, not CSM approval. Record explicit work/account reviews before preparing emails. For an explicit request to show a contact address, use beta_read_verified_contact_email with the same completed run, revision, exact contact_ref and explicit_email_request true; this cache-only disclosure requires no email approval and creates no draft or recipient selection. Ordinary meeting preparation defaults to account_brief. It needs no meeting date, recording, case or Slides setup. Route and start the named account brief immediately. A finished read supplies display_delivery_request: call that cache-only control and copy its first text block verbatim into the final reply. Preserve the opening read summary, every section, table header and row; only the established recent-call Summary/Next steps cells may be paraphrased from cached notes. Do not request optional display_details unless the CSM explicitly asks for detailed evidence. Put meeting questions after the brief. Missing temporary-image authorization never blocks the brief; offer cached charts once. Explicit recording analysis and all deck approval gates remain separate. For selected-CTA Renewal Conversation Brief preparation, immediately execute the start result's continuation_request through beta_continue_renewal_preparation until collection finishes. For default renewal delivery, copy its complete first text block verbatim, including the opening note, headings, capitalization, punctuation, next action, all candidate tables and authorized image Markdown. Do not polish, restyle or append another chart offer or selection request; its structured metadata is not another answer. Do not fetch the brief or each chart separately for this default renewal path. Never infer chart visibility, card selections, approvals or draft authorization. Outreach for different contacts defaults to one SEPARATE email per contact. Call beta_prepare_outreach_email for each selected contact using the same case and completed contact evidence, including when the first email is already reviewed or drafted. Do not add the next contact to the first email. Keep each returned email_ref and email_revision with every email approval, wording-review, claim and completion call; revision remains the shared case revision. Review work and account evidence once, then review each email independently. Immediately show the complete unapproved email after preparation, using the requested chat subject/body or composing from the existing evidence and guide. The native tool returns the verified target and review scope, not the copy. Pending contact, template and wording reviews are reviews of that preview; never withhold it waiting for those approvals. They remain required before Gmail creation. Reuse the current guide and still-valid contacts; never restart the case or source reads for another contact. Only an explicit request to edit the To list inside one email uses beta_get_verified_outreach_recipient; that control does not prepare a second email. Other workflow requirements are unchanged.",
+        instructions:
+          "Draft and revise outreach in chat from the existing draft or available evidence. A request for copy or a new addressee means chat only unless the CSM explicitly requests Gmail. Use a supplied name or address immediately and label the address as user-provided. Keep unrequested wording and language unchanged. When the conversation has enough context, answer directly without calling setup, case, evidence, approval or recipient tools. If cached facts are needed, use beta_continue_journey_a_contact_evidence with preview_context_only once. Show the chat draft while contact or metric checks are pending. A verified recipient and explicit approval are required before Gmail creation. " +
+          "Suggest renewal preparation only for an open renewal CTA, even if its deadline is in the future. For explicit renewal briefs and decks pass explicitly_requested true with account_name or a selected work item. No CTA is required. For named task work use cta_request, including {} for an unspecified open CTA. For coverage and unassigned accounts set allow_outside_book true on named outreach or renewal requests, report the assignment warning and retain the same source permissions. " +
+          "For task startup, call beta_setup_status for the requested workflow with connect_snowflake_if_needed: true. This runs the native Snowflake check for a configured profile that still needs verification and opens company browser sign-in if required. Run it once per task. If workflow_readiness.can_start is true, continue the authorized task in the same turn. The available_unverified state means source reads still need to run. Use actual connection or tool errors before asking the user to reconnect. For a successful Gmail or Drive profile check, pass bounded native_probe observations to the setup checklist or wizard. Outreach research needs verified Snowflake access. For a named outreach account, register its account_name with beta_register_selected_account. If Meeting Prep returned outreach_account_selection for that exact account in this conversation, include its account_brief_ref to reuse the verified identity. Follow the continuation request. Use the owned CTA queue for CTA prioritization. " +
+          "For the explicitly requested shared-layout presentation pilot, finish beta_start_shared_presentation_email_context using its owner-bound native Gmail metadata requests and actual source results, then use beta_get_shared_presentation_requirements with the completed account_brief_ref, compose the full proposed wording, then beta_start_shared_presentation_review. The owner-bound loopback page performs the named complete review and separate private draft authorization. Poll beta_shared_presentation_status. Claim only its exact authorized version, use the packaged host-shared-execution helper and the existing desktop Google tools, then record the provider-verified completion. Customer data must never go to the hosted invented demo. No private template, call selection or renderer setup is required for this explicitly requested path; all other workflows retain their existing gates. " + "ISMA setup uses the complete dependency checklist and the same approved installation job through verification. In manager mode, use bounded manager account search and the exact returned selection under actual source permissions; no book or role is inherited. Gmail signatures are applied by the user with Insert signature in Gmail after an approved unsent draft is saved. Never capture a signature, create a signature test draft or block drafting on a local profile. " + "For verified-recipient review before Gmail creation, execute the finished contact read's completion_request to attach the same native account evidence. It returns the revision to use; never invent a CrossJourneyContextV1 or manual context digest. This is evidence completion, not CSM approval. Record explicit work/account reviews when preparing a Gmail draft. Writing or editing copy in chat requires no approval tool. For an explicit request to show a contact address, use beta_read_verified_contact_email with the same completed run, revision, exact contact_ref and explicit_email_request true; this cache-only disclosure requires no email approval and creates no draft or recipient selection. Ordinary meeting preparation defaults to account_brief. It needs no meeting date, recording, case or Slides setup. Route and start the named account brief immediately. A finished read supplies display_delivery_request: call that cache-only control and copy its first text block verbatim into the final reply. Preserve the opening read summary, every section, table header and row; only the established recent-call Summary/Next steps cells may be paraphrased from cached notes. Do not request optional display_details unless the CSM explicitly asks for detailed evidence. Put meeting questions after the brief. Missing temporary-image authorization never blocks the brief; offer cached charts once. Explicit recording analysis and all deck approval gates remain separate. For selected accounts in all workflows, follow the account native connectors reference. Run optional Gainsight Timeline separately and deliver the baseline immediately. Offer Product Retention through Beacon only when relevant, and submit only the exact offered question after the CSM asks. Use the separate historical renewal comparison only when explicitly requested. For selected-CTA Renewal Conversation Brief preparation, immediately execute the start result's continuation_request through beta_continue_renewal_preparation until collection finishes. For default renewal delivery, copy its complete first text block verbatim, including the opening note, headings, capitalization, punctuation, next action, all candidate tables and authorized image Markdown. Do not polish, restyle or append another chart offer or selection request; its structured metadata is not another answer. Do not fetch the brief or each chart separately for this default renewal path. Never infer chart visibility, card selections, approvals or draft authorization. Gmail draft review for different contacts defaults to one separate email per contact. Call beta_prepare_outreach_email for each selected contact using the same case and completed contact evidence, including when the first email is already reviewed or drafted. Do not add the next contact to the first email. Keep each returned email_ref and email_revision with every email approval, wording-review, claim and completion call; revision remains the shared case revision. Review work and account evidence once, then review each email independently. Immediately show the complete unapproved email after preparation, using the requested chat subject/body or composing from the existing evidence and guide. The native tool returns the verified target and review scope, not the copy. Pending contact, template and wording reviews are reviews of that preview; never withhold it waiting for those approvals. They remain required before Gmail creation. Reuse the current guide and still-valid contacts; never restart the case or source reads for another contact. Use beta_get_verified_outreach_recipient only to change one verified To list in the Gmail draft review flow. A user-supplied addressee in chat is enough to revise a preview without a tool call. Other workflow requirements are unchanged.",
       });
     } else if (request.method === "tools/list") {
       respond(request.id, { tools: visibleTools });
@@ -4839,10 +5755,7 @@ input.on("line", (line) => {
     } else if (request.method === "ping") {
       respond(request.id, {});
     } else if (request.id !== undefined) {
-      // A discovery probe can precede initialize. Return a protocol error so
-      // clients can fall back to the legacy initialization handshake.
-      const error = { code: -32601, message: `Unsupported method: ${request.method}` };
-      process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: request.id, error })}\n`);
+      throw new BetaError("METHOD_NOT_FOUND", `Unsupported method: ${request.method}`);
     }
   } catch (error) {
     if (request?.id !== undefined) fail(request.id, error);

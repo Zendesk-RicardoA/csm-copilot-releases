@@ -1,11 +1,27 @@
+import { BetaError } from "../../mcp/core.mjs";
+
 const accountId = "001000000000000AAA";
+const accountName = "Invented Orchard";
 
 export class PersistentSnowflakeSession {
   async query(sql, { timeoutMs } = {}) {
+    if (sql.includes("bounded_accounts AS")) {
+      if (!sql.includes("company.SUCCESS_OWNER_C_GC = authenticated_csm.GSID") || timeoutMs !== 25_000) {
+        throw new Error("Named outreach must use the authenticated book and the bounded lookup deadline.");
+      }
+      if (sql.includes("'Invented Slow'")) throw new BetaError("SNOWFLAKE_SESSION_TIMEOUT", "Invented lookup timeout.");
+      const count = sql.includes("'Invented Missing'") ? 0 : sql.includes("'Invented Ambiguous'") ? 2 : 1;
+      const scope = { ROW_TYPE: "scope", SCOPE_COUNT: 1, ACCOUNT_MATCH_COUNT: count };
+      return [scope, ...Array.from({ length: count }, (_, i) => ({
+        ROW_TYPE: "account", ACCOUNT_ID: i ? "001000000000001AAA" : accountId,
+        ACCOUNT_NAME: i ? "Invented Orchard Europe" : accountName,
+      }))];
+    }
     if (!sql.includes(accountId) && !sql.includes("owned_open_ctas")) {
       throw new Error("Invented outreach reader received an unscoped statement.");
     }
     if (sql.includes("owned_open_ctas")) {
+      if (process.env.CSM_SYNTHETIC_OUTREACH_MODE === "named") throw new Error("Named outreach should not read the full CTA queue.");
       if (!sql.includes("authenticated_csm") || timeoutMs !== 25_000) throw new Error("CTA source contract changed.");
       return [
         { ROW_TYPE: "scope", SCOPE_COUNT: 1 },

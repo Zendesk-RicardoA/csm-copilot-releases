@@ -17,6 +17,15 @@ export function startMultiRecipientHost(existing = null, options = {}) {
     manifest.status = 'approved_for_limited_beta';
     manifest.constraints = { real_customer_data: true, external_reads: true, private_draft_writes: true, production_system_writes: false, generated_artifacts: true };
     if (options.managerEnabled) manifest.constraints.manager_account_search = true;
+    if (options.sharedPresentationPilot) manifest.release_capabilities={...manifest.release_capabilities,shared_presentations_pilot:true};
+    // Opt-in source test only: this synthetic loader has no live Snowflake executable.
+    // Rehash the isolated invented manifest, never the installed approval controls.
+    if(options.localSourceValidation){
+      for(const name of [...Object.keys(manifest.integrity.files),'mcp/shared-presentation-call-context.mjs']){
+        const file=path.join(root,name);
+        if(fs.existsSync(file))manifest.integrity.files[name]=hash(fs.readFileSync(file));
+      }
+    }
     fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 });
     fs.writeFileSync(path.join(dir, 'runtime.json'), JSON.stringify({ mode: 'limited_beta', renderer_mode: 'manual_bound_script',
       identity: { state: 'connected', verified: true, provider: 'invented_sso', subject: options.identitySubject || 'invented-multiple-recipient-tester' },

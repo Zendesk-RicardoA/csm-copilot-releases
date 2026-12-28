@@ -12,7 +12,22 @@ export async function load(url, context, nextLoad) {
             await new Promise(resolve=>setTimeout(resolve,delay));
           }
           if(scenario==='partial_no_authorization' && sql.includes('PRESENTATION.SUCCESS.BULLSEYE_VALUE_SELLING')) return [];
-          return super.query(sql);
+          if (scenario === 'native_connector_pilot' && sql.includes('WITH authenticated_user AS') && sql.includes('canonical_account AS')) {
+            return [{ ACCOUNT_ID: '001000000000000AAA', ACCOUNT_NAME: 'Invented Orchard',
+              OWNER_ID: '00000000-0000-4000-8000-000000000002', ROLE_NAME: 'PUBLIC' }];
+          }
+          const rows = await super.query(sql);
+          if (scenario === 'adoption_queue' && sql.includes('owned_open_ctas')) {
+            return rows.map(row => row.ROW_TYPE === 'cta'
+              ? { ...row, CTA_NAME:'P1: Guide Adoption', CTA_DUE_AT:'2099-12-01' } : row);
+          }
+          if (scenario === 'native_connector_pilot' && sql.includes('owned_open_ctas')) {
+            return rows.map(row => row.ROW_TYPE === 'cta'
+              ? { ...row, CTA_ID: '00000000-0000-4000-8000-000000000001',
+                CTA_OWNER_ID: '00000000-0000-4000-8000-000000000002', CTA_DUE_AT: '2026-10-01' }
+              : row);
+          }
+          return rows;
         }
         close() {}
       }`,

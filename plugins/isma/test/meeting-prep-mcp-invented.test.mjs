@@ -296,13 +296,13 @@ test(`invented Converge meeting prep (${scenario}) reaches reviewed evidence and
   assert.equal(repeatedRequest.native_request, undefined);
   const inventedNativeDetail = { transcript: "Invented team wants clearer ticket routing and shorter handling time.",
     linked_accounts: ["001000000000000AAA", "001000000000001AAA"] };
-  const findings = [{ category: "pain_point", paraphrase: "Some ticket categories need clearer routing.", topic: "Routing", confidence: "medium" },
-    { category: "goal", paraphrase: "The team wants shorter handling time.", topic: "Goals", confidence: "medium" }];
+  const findings = [{ category: "pain_point", paraphrase: "Some ticket categories need clearer routing.", topic_reference: "Routing", confidence: "medium" },
+    { category: "goal", paraphrase: "The team wants shorter handling time.", topic_reference: "Goals", confidence: "medium" }];
   const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
   const selectedEvidence = await server.call("beta_bind_converge_call_evidence", {
     case_id: caseId, revision: caseBrief.case_status.revision, call_read_ref: callRead.call_read_ref,
     source_status: "transcript_available", linked_account_ids: inventedNativeDetail.linked_accounts,
-    source_result_digest: digest(inventedNativeDetail), evidence_digest: digest(findings), finding_count: findings.length,
+    source_result_digest: digest(inventedNativeDetail), findings,
   });
   assert.equal(selectedEvidence.status, "evidence_bound", JSON.stringify(selectedEvidence));
   assert.equal(selectedEvidence.receipt.finding_count, 2);
@@ -354,16 +354,60 @@ test(`invented Converge meeting prep (${scenario}) reaches reviewed evidence and
   let revision = selectedEvidence.case_status.revision;
   const identity = await server.call("beta_record_approval", { case_id: caseId, gate: "identity", revision });
   assert.equal(identity.isError, false, JSON.stringify(identity));
-  const evidence = await server.call("beta_record_approval", { case_id: caseId, gate: "evidence", revision });
+  const prematureEvidence = await server.call("beta_record_approval", { case_id: caseId, gate: "evidence", revision });
+  assert.equal(prematureEvidence.code, "MEETING_PREP_EVIDENCE_REVIEW_REQUIRED");
+  const evidenceReview = await server.send("tools/call", {
+    name: "beta_get_meeting_prep_evidence_review", arguments: { case_id: caseId, revision },
+  });
+  assert.equal(evidenceReview.result.isError, false, JSON.stringify(evidenceReview));
+  const [evidenceBody, evidenceMetadata] = evidenceReview.result.content.map(block => block.text);
+  const reviewMetadata = JSON.parse(evidenceMetadata);
+  assert.ok(evidenceBody.startsWith(displayedAfterBinding.account_brief_display.markdown.trimEnd()));
+  assert.match(evidenceBody, /\| Reference \| Type \| Finding \| Selected-call topic or timestamp \| Confidence \|/);
+  findings.forEach(finding => assert.ok(evidenceBody.includes(finding.paraphrase)));
+  assert.equal(reviewMetadata.finding_count, findings.length);
+  const evidence = await server.call("beta_record_approval", {
+    case_id: caseId, gate: "evidence", revision, review_digest: reviewMetadata.review_digest,
+  });
   assert.equal(evidence.isError, false, JSON.stringify(evidence));
   const prematureRecommendation = await server.call("beta_record_approval", { case_id: caseId, gate: "recommendations", revision });
   assert.equal(prematureRecommendation.code, "RECOMMENDATION_REVIEW_PACKAGE_REQUIRED");
-  const review = await server.call("beta_bind_recommendation_review_package", {
+  const digestOnlyReview = await server.call("beta_bind_recommendation_review_package", {
     case_id: caseId, revision, review_package_digest: "f".repeat(64), sections: RECOMMENDATION_REVIEW_SECTIONS,
     recommendation_refs: [1, 2, 3, 4].map((n) => `recommendation:${n}`),
   });
-  assert.equal(review.isError, false, JSON.stringify(review));
-  const recommendationsApproved = await server.call("beta_record_approval", { case_id: caseId, gate: "recommendations", revision });
+  assert.equal(digestOnlyReview.code, "RECOMMENDATION_REVIEW_ROWS_REQUIRED");
+  const measured = reviewMetadata.recommendation_catalog.metric_refs.find(metric => metric.usable_as_baseline);
+  assert.ok(measured, "The fixture must exercise a measured source baseline");
+  const recommendations = [1, 2, 3, 4].map(n => ({
+    recommendation_ref: `recommendation:${n}`,
+    finding_refs: [n % 2 ? "finding:1" : "finding:2"],
+    capability: `Routing rules, option ${n}`,
+    rationale: `Test the effect of routing option ${n} on the selected workflow.`,
+    ...(n === 1 ? { metric_ref: measured.ref } : {
+      measure: "Correct first assignment rate",
+      baseline_action: "Record the first assignment for a representative sample of tickets.",
+    }),
+  }));
+  const review = await server.send("tools/call", {
+    name: "beta_bind_recommendation_review_package",
+    arguments: { case_id: caseId, revision, recommendation_rows: recommendations },
+  });
+  assert.equal(review.result.isError, false, JSON.stringify(review));
+  const [recommendationBody, recommendationMetadata] = review.result.content.map(block => block.text);
+  const recommendationDigest = JSON.parse(recommendationMetadata).review_digest;
+  assert.ok(recommendationBody.includes(measured.label));
+  assert.match(recommendationBody, /Some ticket categories need clearer routing/);
+  assert.match(recommendationBody, /Record the first assignment for a representative sample of tickets/);
+  recommendations.forEach(row => assert.ok(recommendationBody.includes(row.rationale)));
+  assert.doesNotMatch(fs.readFileSync(statePath, "utf8"), /Some ticket categories need clearer routing|option 1 on the selected workflow/);
+  const staleReview = await server.call("beta_record_approval", {
+    case_id: caseId, gate: "recommendations", revision, review_digest: reviewMetadata.review_digest,
+  });
+  assert.equal(staleReview.code, "MEETING_PREP_RECOMMENDATION_REVIEW_REQUIRED");
+  const recommendationsApproved = await server.call("beta_record_approval", {
+    case_id: caseId, gate: "recommendations", revision, review_digest: recommendationDigest,
+  });
   assert.equal(recommendationsApproved.isError, false, JSON.stringify(recommendationsApproved));
   const notFrozen = await server.call("beta_record_approval", { case_id: caseId, gate: "customer_content", revision });
   assert.equal(notFrozen.code, "DRAFT_REVIEW_REQUIRED");
@@ -551,7 +595,7 @@ for (const [sourceStatus, ids, code] of [
     assert.equal(duplicate.call_read_ref, request.call_read_ref, "Repeated requests do not create alternative evidence-binding references");
     const result = await server.call("beta_bind_converge_call_evidence", {
       case_id: created.case_id, revision: created.revision, call_read_ref: request.call_read_ref,
-      source_status: sourceStatus, linked_account_ids: ids, source_result_digest: "a".repeat(64), evidence_digest: "b".repeat(64), finding_count: 0,
+      source_status: sourceStatus, linked_account_ids: ids, source_result_digest: "a".repeat(64), findings: [],
     });
     assert.equal(result.code, code, JSON.stringify(result));
     const state = JSON.parse(fs.readFileSync(path.join(tempDir, "state", `${created.case_id}.json`), "utf8"));

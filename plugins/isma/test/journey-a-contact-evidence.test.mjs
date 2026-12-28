@@ -104,6 +104,26 @@ test("active account intelligence uses monthly RBA and Guide views, not a rollin
   assert.equal(guideQuery.includes("FACT_AGGREGATED_TICKETS_UNIONED_DAILY_SNAPSHOT"), false);
 });
 
+test("meeting prep can read a calendar-bounded 24-month comparison from the same RBA cohort", () => {
+  const ordinary = buildRbaPerformanceMetricsSql(ACCOUNT_ID);
+  const renewal = buildRbaPerformanceMetricsSql(ACCOUNT_ID, { trendMonths: 12, selectMostCompleteInstance: true });
+  const comparison = buildRbaPerformanceMetricsSql(ACCOUNT_ID, { trendMonths: 24, selectMostCompleteInstance: true });
+  assert.match(ordinary, /ORDER BY month_year DESC\) <= 6/);
+  assert.match(renewal, /ORDER BY month_year DESC\) <= 12/);
+  assert.match(comparison, /DATEADD\(month, -23, .*FROM latest_complete_rba_month/s);
+  assert.doesNotMatch(comparison, /ORDER BY month_year DESC\) <= 24/);
+  assert.equal(comparison.split("), rba_trend_months AS (")[0], renewal.split("), rba_trend_months AS (")[0]);
+  assert.throws(() => buildRbaPerformanceMetricsSql(ACCOUNT_ID, { trendMonths: 25 }), { code: "INVALID_TREND_WINDOW" });
+  const months = Array.from({ length: 24 }, (_, index) => ({
+    period: String(100 * (2024 + Math.floor(index / 12)) + index % 12 + 1),
+    tickets_created: index === 4 ? null : 500 + index,
+  }));
+  const { rows } = buildPerformanceMetricTable({ RBA_TREND_SERIES: months }, { trendWindowMonths: 24, guideTrendWindowMonths: 12 });
+  assert.equal(rows[0].trend_window, "Last 24 complete monthly snapshots");
+  assert.deepEqual(rows[0].trend.map(point => point.value), months.map(point => point.tickets_created));
+  assert.equal(rows.find(row => row.metric === "Knowledge views").trend_window, "Last 12 complete monthly snapshots");
+});
+
 test("legacy contact evidence keeps Gmail separate from the snapshot shortlist", () => {
   let args;
   const result = readJourneyAContactEvidence({

@@ -75,9 +75,12 @@ function periodEnding(value, fallback) {
   return `${fallback} unavailable`;
 }
 
-export function buildPerformanceMetricTable(row, { trendWindowMonths = 6 } = {}) {
-  if (!Number.isInteger(trendWindowMonths) || trendWindowMonths < 1 || trendWindowMonths > 12) {
-    throw new BetaError("INVALID_TREND_WINDOW", "trendWindowMonths must be an integer from 1 to 12.");
+export function buildPerformanceMetricTable(row, { trendWindowMonths = 6, guideTrendWindowMonths = Math.min(trendWindowMonths, 12) } = {}) {
+  if (!Number.isInteger(trendWindowMonths) || trendWindowMonths < 1 || trendWindowMonths > 24) {
+    throw new BetaError("INVALID_TREND_WINDOW", "trendWindowMonths must be an integer from 1 to 24.");
+  }
+  if (!Number.isInteger(guideTrendWindowMonths) || guideTrendWindowMonths < 1 || guideTrendWindowMonths > 12) {
+    throw new BetaError("INVALID_TREND_WINDOW", "guideTrendWindowMonths must be an integer from 1 to 12.");
   }
   const rbaTrend = trendSeries(row, "RBA_TREND_SERIES");
   const guideTrend = trendSeries(row, "GUIDE_KNOWLEDGE_VIEW_TREND_SERIES");
@@ -114,12 +117,12 @@ export function buildPerformanceMetricTable(row, { trendWindowMonths = 6 } = {})
   const yearAgoRbaPeriod = periodEnding(field(row, "YEAR_AGO_RBA_METRICS_MONTH"), "Year-ago month ending");
   const guidePeriod = periodEnding(field(row, "GUIDE_KNOWLEDGE_VIEWS_MONTH"), "Month ending");
   const yearAgoGuidePeriod = periodEnding(field(row, "YEAR_AGO_GUIDE_KNOWLEDGE_VIEWS_MONTH"), "Year-ago month ending");
-  const rowFor = ({ metric, definition, period, yearAgoPeriod, trend, unit, source, percentage = false }) => ({
+  const rowFor = ({ metric, definition, period, yearAgoPeriod, trend, unit, source, percentage = false, windowMonths = trendWindowMonths }) => ({
     metric, product_or_area: "Support operations", definition, period, year_ago_period: yearAgoPeriod,
     current_value: trend.value, year_ago_value: trend.year_ago_value,
     year_over_year_change: trend.year_over_year_change, year_over_year_change_pct: trend.year_over_year_change_pct,
     percentage_point_change: percentage ? trend.year_over_year_change : null,
-    trend_window: trendWindowMonths === 6 ? "Last six complete monthly snapshots" : `Last ${trendWindowMonths} complete monthly snapshots`, trend: trend.trend,
+    trend_window: windowMonths === 6 ? "Last six complete monthly snapshots" : `Last ${windowMonths} complete monthly snapshots`, trend: trend.trend,
     comparison_state: trend.comparison_state,
     value: trend.value, unit, source, evidence_state: trend.evidence_state,
   });
@@ -132,7 +135,7 @@ export function buildPerformanceMetricTable(row, { trendWindowMonths = 6 } = {})
       rowFor({ metric: "Median resolution time", definition: "Median time to resolution for tickets not classified as AI Agent/pre-agent.", period: rbaPeriod, yearAgoPeriod: yearAgoRbaPeriod, trend: resolution, unit: "hours", source: "Monthly RBA aggregate — human-agent scope" }),
       rowFor({ metric: "Zero-touch ticket ratio", definition: "Share of tickets resolved with zero touches, excluding tickets classified as AI Agent/pre-agent.", period: rbaPeriod, yearAgoPeriod: yearAgoRbaPeriod, trend: zeroTouch, unit: "percent", source: "Monthly RBA aggregate — human-agent scope", percentage: true }),
       rowFor({ metric: "One-touch ticket ratio", definition: "Share of tickets resolved with one touch, excluding tickets classified as AI Agent/pre-agent.", period: rbaPeriod, yearAgoPeriod: yearAgoRbaPeriod, trend: oneTouch, unit: "percent", source: "Monthly RBA aggregate — human-agent scope", percentage: true }),
-      rowFor({ metric: "Knowledge views", definition: "All recorded Guide article views in the measured calendar month, regardless of viewer role. This is engagement, not proof of ticket deflection.", period: guidePeriod, yearAgoPeriod: yearAgoGuidePeriod, trend: knowledgeViews, unit: "views", source: "Monthly Guide article-view aggregate" }),
+      rowFor({ metric: "Knowledge views", definition: "All recorded Guide article views in the measured calendar month, regardless of viewer role. This is engagement, not proof of ticket deflection.", period: guidePeriod, yearAgoPeriod: yearAgoGuidePeriod, trend: knowledgeViews, unit: "views", source: "Monthly Guide article-view aggregate", windowMonths: guideTrendWindowMonths }),
     ],
   };
 }
@@ -192,9 +195,9 @@ function parseRows(stdout) {
 
 /**
  * This is intentionally the first selected-account read. It contains only
- * Salesforce account and contact identity. The account has already been
- * bounded to the signed-in CSM's book by the governed queue or portfolio
- * selection, so this read must not repeat a costly Gainsight correlation.
+ * Salesforce account and contact identity. The caller has verified the exact
+ * account within the owned book or through an authorized single-account
+ * selection. This read must not repeat a costly Gainsight correlation.
  * Engagement, product adoption, and performance metrics must never prevent
  * this bounded result from surviving a later source timeout.
  */
@@ -876,10 +879,18 @@ export function buildRbaPerformanceMetricsSql(accountId, { trendMonths = 6, sele
   if (!/^001[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/.test(accountId || "")) {
     throw new BetaError("INVALID_ACCOUNT_SELECTION", "The selected account reference is invalid.");
   }
-  if (!Number.isInteger(trendMonths) || trendMonths < 1 || trendMonths > 12) {
-    throw new BetaError("INVALID_TREND_WINDOW", "trendMonths must be an integer from 1 to 12.");
+  if (!Number.isInteger(trendMonths) || trendMonths < 1 || trendMonths > 24) {
+    throw new BetaError("INVALID_TREND_WINDOW", "trendMonths must be an integer from 1 to 24.");
   }
   const accountInstances = buildRbaAccountInstancesSql(accountId, selectMostCompleteInstance);
+  // Longer comparisons need the same calendar months a year apart. A missing
+  // month stays absent even when an older month appears in the source.
+  const trendWindow = trendMonths > 12
+    ? `WHERE month_year >= (
+      SELECT TO_NUMBER(TO_CHAR(DATEADD(month, -${trendMonths - 1}, TO_DATE(TO_VARCHAR(month_year) || '01', 'YYYYMMDD')), 'YYYYMM'))
+      FROM latest_complete_rba_month
+    )`
+    : `QUALIFY ROW_NUMBER() OVER (ORDER BY month_year DESC) <= ${trendMonths}`;
   return `
 WITH account_instances AS (
   ${accountInstances}
@@ -898,7 +909,7 @@ WITH account_instances AS (
 ), rba_trend_months AS (
   SELECT month_year
   FROM rba_available_months
-  QUALIFY ROW_NUMBER() OVER (ORDER BY month_year DESC) <= ${trendMonths}
+  ${trendWindow}
 ), year_ago_rba_month AS (
   SELECT TO_NUMBER(TO_CHAR(DATEADD(year, -1, TO_DATE(TO_VARCHAR(month_year) || '01', 'YYYYMMDD')), 'YYYYMM')) AS month_year
   FROM latest_complete_rba_month

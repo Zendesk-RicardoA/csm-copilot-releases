@@ -1,3 +1,4 @@
+import { firstContactSlaLabel, firstContactSlaState, outcomeDeadlineLabel, outcomeDeadlineState } from "./cta-work-policy.mjs";
 import crypto from "node:crypto";
 import Native from "./approved-native-contract.js";
 
@@ -33,7 +34,57 @@ export const RENEWAL_CONVERSATION_REVIEW_GATES = [
   "renewal_content",
 ];
 
-const RENEWAL_CTA = /^P[0-4]\s*:\s*.*\brenewal\b/i;
+function renewalContentDigest(customerSlides) {
+  return crypto.createHash("sha256").update(JSON.stringify(customerSlides)).digest("hex");
+}
+
+/** One explicit decision covers the displayed review and private draft only. */
+export function authorizeRenewalDraft({ caseRecord, run, revision, privateDraftAuthorized,
+  reviewedContentApproved = false, reviewedContentDigest, now = new Date() }) {
+  if (privateDraftAuthorized !== true) {
+    throw new BetaError("DRAFT_NOT_AUTHORIZED", "Private draft creation was not explicitly authorized.");
+  }
+  const renewal = caseRecord?.renewal_conversation;
+  if (!renewal || caseRecord.revision !== revision) {
+    throw new BetaError("STALE_CASE_REVISION", "The decision does not match the current renewal brief.");
+  }
+  if (!run || run.caseId !== caseRecord.case_id || run.revision !== revision) {
+    throw new BetaError("RENEWAL_REVIEW_RUN_EXPIRED", "The current reviewed renewal brief is unavailable. No approval was recorded.");
+  }
+  if (!run.evidence || run.state !== "review_ready" || renewal.evidence_state !== "review_ready") {
+    throw new BetaError("RENEWAL_EVIDENCE_DECISION_REQUIRED", "The renewal evidence is not ready for rendering.");
+  }
+  if (!run.deckContent?.customer_slides || renewal.deck_content_revision !== revision) {
+    throw new BetaError("RENEWAL_CONTENT_SELECTION_REQUIRED", "Select and show the exact customer wording before approval.");
+  }
+  const contentDigest = renewalContentDigest(run.deckContent.customer_slides);
+  if (renewal.deck_content_digest !== contentDigest
+    || (reviewedContentApproved === true && reviewedContentDigest !== contentDigest)) {
+    throw new BetaError("RENEWAL_CONTENT_RECEIPT_MISMATCH", "The decision does not match the exact customer wording shown for review.");
+  }
+  const approvals = new Map((renewal.approvals || [])
+    .filter((approval) => approval.revision === revision && RENEWAL_CONVERSATION_REVIEW_GATES.includes(approval.gate))
+    .map((approval) => [approval.gate, approval]));
+  const missing = RENEWAL_CONVERSATION_REVIEW_GATES.filter((gate) => !approvals.has(gate));
+  if (missing.length && reviewedContentApproved !== true) {
+    throw new BetaError("REVIEW_INCOMPLETE", "Approve the displayed content and private deck creation in one decision.", { missing });
+  }
+  const approvedAt = now.toISOString();
+  for (const gate of missing) {
+    approvals.set(gate, { gate, revision, approved_at: approvedAt,
+      approval_scope: "combined_review_and_private_draft", content_digest: contentDigest });
+  }
+  const updated = structuredClone(caseRecord);
+  updated.renewal_conversation.approvals = RENEWAL_CONVERSATION_REVIEW_GATES.map((gate) => approvals.get(gate));
+  const authorization = renewal.private_draft_authorization;
+  updated.renewal_conversation.private_draft_authorization = authorization?.revision === revision
+    && authorization.content_digest === contentDigest ? structuredClone(authorization)
+    : { revision, content_digest: contentDigest, authorized_at: approvedAt };
+  updated.updated_at = approvedAt;
+  return updated;
+}
+
+const RENEWAL_CTA = /^\s*(?:P[0-4]\s*:\s*)?(?:Non-Monthly\s+)?Renewal\b/i;
 const TICKET_CHANNEL_LOOKBACK_MONTHS = 24;
 const TICKET_CHANNEL_SCOPE_NOTE = "Ticket share in the latest complete calendar month, grouped with the QBR ticket-via mapping. This includes all recorded ticket sources; it is not the same scope as the human-support performance trends.";
 const POSITIVE_DIRECTION = new Map([
@@ -793,12 +844,16 @@ FROM recent_calls
 }
 
 export function isRenewalCta(item) {
-  return Boolean(item && /^P[0-4]$/.test(item.priority || "") && RENEWAL_CTA.test(item.cta_title || ""));
+  return Boolean(item && (item.priority == null || /^P[0-4]$/.test(item.priority)) && RENEWAL_CTA.test(item.cta_title || ""));
 }
 
+// Explicit requests choose a format. Only an open renewal triggers a suggestion.
+// Open state comes from Gainsight, never from a deadline or an inferred status.
 export function renewalPreparationChoice(item, { explicitlyRequested = false } = {}) {
-  if (!isRenewalCta(item)) return { applies: false, preparation_mode: "full_customer_plan" };
-  if (explicitlyRequested) return { applies: true, preparation_mode: "renewal_conversation_brief", choice_required: false };
+  if (explicitlyRequested === true) return { applies: true, preparation_mode: "renewal_conversation_brief", choice_required: false };
+  if (!isRenewalCta(item) || item.cta_status_is_open !== true || /^(completed|closed\b)/i.test(item.cta_status?.trim() || "")) {
+    return { applies: false, preparation_mode: "full_customer_plan" };
+  }
   return {
     applies: true,
     choice_required: true,
@@ -977,13 +1032,21 @@ function omitUnavailable(value) {
 
 function selectedCtaBrief(selectedCta) {
   if (!selectedCta) return null;
+  const meetingPrep = ["queue", "ownership_alert"].includes(selectedCta.disposition);
   return {
+    ...(selectedCta.ownership_note ? {ownership_note: selectedCta.ownership_note} : {}),
     priority: selectedCta.priority || null,
     title: selectedCta.title || null,
     status: selectedCta.status || null,
     created_at: selectedCta.created_at || null,
-    action_deadline: selectedCta.action_deadline || null,
-    urgency: selectedCta.urgency || null,
+    due_at: selectedCta.due_at || null,
+    ...(meetingPrep ? {
+      account_ownership: selectedCta.disposition === "ownership_alert"
+        ? "You own this CTA. The account is outside your current book."
+        : "You own this CTA. The account is in your current book.",
+    } : {}),
+    action_deadline: selectedCta.status?.trim().toLowerCase() === "new" ? selectedCta.action_deadline || null : null,
+    urgency: renewalCtaDeadlineStatus(selectedCta),
     monitor_link: selectedCta.monitor_link || null,
     monitor_link_state: selectedCta.monitor_link ? "checked" : "no_data",
     monitor_link_note: selectedCta.monitor_link
@@ -1442,11 +1505,8 @@ function displayMetricPeriod(value) {
 }
 
 export function renewalCtaDeadlineStatus(selectedCta, now = new Date()) {
-  const deadline = selectedCta?.action_deadline ? new Date(selectedCta.action_deadline) : null;
-  if (!deadline || Number.isNaN(deadline.valueOf()) || Number.isNaN(now.valueOf())) return "Not established";
-  // Starting work does not move its action deadline. Match the queue's <=
-  // boundary; the separate CTA due date never determines this label.
-  return deadline <= now ? "Overdue" : "Not overdue";
+  return firstContactSlaLabel(firstContactSlaState({ priority: selectedCta?.priority,
+    status: selectedCta?.status, deadline: selectedCta?.action_deadline, now }));
 }
 
 function valueAndState(value) {
@@ -1493,6 +1553,7 @@ export function buildRenewalCsmEvidenceTables({ accountIntelligence, metricTable
   const ticketChannels = sections.support_operations?.facts?.ticket_channels || {};
   const recentCalls = sections.recent_conversations?.facts?.recent_calls || [];
   const deadlineStatus = renewalCtaDeadlineStatus(selectedCta);
+  const outcomeState = outcomeDeadlineState({ status: selectedCta.status, dueAt: selectedCta.due_at });
   const currentMetricPeriod = sharedMetricPeriodLabel(metricTable?.rows, "period", "Current period");
   const yearAgoMetricPeriod = sharedMetricPeriodLabel(metricTable?.rows, "year_ago_period", "Prior-year period");
   const sourceGaps = Object.entries(accountIntelligence?.source_states || {})
@@ -1524,15 +1585,19 @@ export function buildRenewalCsmEvidenceTables({ accountIntelligence, metricTable
       columns: ["Field", "Value", "State"],
       rows: [
         ["priority", "Priority"], ["title", "CTA"], ["status", "Status"], ["created_at", "Created"],
-        ["action_deadline", "Action deadline"], ["monitor_link", "Monitor link"],
+        ["action_deadline", "First-contact SLA deadline"], ["due_at", "Outcome due date"], ["monitor_link", "Monitor link"],
       ].map(([key, label]) => ({
         field: label,
         value: displayEvidenceValue(selectedCta[key]),
         state: key === "monitor_link" ? selectedCta.monitor_link_state || "no_data" : "checked",
       })).concat([{
-        field: "Deadline status",
+        field: "First-contact SLA status",
         value: deadlineStatus,
-        state: "checked",
+        state: ["Not established", "Status missing"].includes(deadlineStatus) ? "no_data" : "checked",
+      }, {
+        field: "Outcome deadline status",
+        value: outcomeDeadlineLabel(outcomeState),
+        state: ["missing_due_date", "status_missing"].includes(outcomeState) ? "no_data" : "checked",
       }]),
     },
     {
@@ -2339,7 +2404,7 @@ export function buildRenewalConversationBrief({
 }
 
 /** One managed, account-only evidence operation for the renewal brief. */
-export async function readRenewalConversationEvidenceWithSession({ accountId, selectedCta = null, session, now = new Date(), nowMs = Date.now, onProgress = null } = {}) {
+export async function readRenewalConversationEvidenceWithSession({ accountId, selectedCta = null, session, now = new Date(), nowMs = Date.now, onProgress = null, rbaTrendMonths = 12 } = {}) {
   const sourceDurationsMs = {};
   const statementExecutions = [];
   const sources = [
@@ -2354,7 +2419,7 @@ export async function readRenewalConversationEvidenceWithSession({ accountId, se
     ["basic_tools_adoption", buildRenewalBasicToolsAdoptionSql(accountId)],
     ["team_and_tech_context", buildRenewalTeamAndTechContextSql(accountId)],
     ["related_account_ctas", buildRenewalRelatedAccountCtasSql(accountId)],
-    ["rba_metrics", buildRbaPerformanceMetricsSql(accountId, { trendMonths: 12, selectMostCompleteInstance: true })],
+    ["rba_metrics", buildRbaPerformanceMetricsSql(accountId, { trendMonths: rbaTrendMonths, selectMostCompleteInstance: true })],
     ["ticket_channels", buildRenewalTicketsByChannelSql(accountId)],
     ["guide_knowledge_views", buildGuideKnowledgeViewMetricsSql(accountId, { trendMonths: 12, selectMostCompleteInstance: true })],
     ["peer_benchmarks", buildAccountPeerBenchmarksSql(accountId)],
@@ -2431,7 +2496,7 @@ export async function readRenewalConversationEvidenceWithSession({ accountId, se
   const metricTable = buildPerformanceMetricTable({
     ...(rbaMetrics.rows[0] || {}),
     ...(guideKnowledgeViews.rows[0] || {}),
-  }, { trendWindowMonths: 12 });
+  }, { trendWindowMonths: rbaTrendMonths, guideTrendWindowMonths: 12 });
   const sourceStates = {
     account_context: accountContext.state,
     rba_metrics: rbaMetrics.state,

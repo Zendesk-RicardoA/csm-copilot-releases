@@ -31,10 +31,11 @@ test('native handoff accepts one bounded selected-contact list without caller-su
   assert.equal(schema.additionalProperties, false);
 });
 
-test('the tool contract requires a native receipt update even when only removing a known recipient', { timeout: 10000 }, async t => {
+test('the tool contract scopes native receipt updates to Gmail review and allows direct chat edits', { timeout: 10000 }, async t => {
   const s = start(t), tools = await s.rpc('tools/list');
   const tool = tools.result.tools.find(x => x.name === 'beta_get_verified_outreach_recipient');
-  assert.match(tool.description, /updates the case's selected recipients/);
+  assert.match(tool.description, /for chat-only edits, apply the CSM's addressee directly in chat/i);
+  assert.match(tool.description, /in Gmail draft review, this tool updates the case's selected recipients/i);
   assert.match(tool.description, /including removal/);
   assert.match(tool.description, /even when the remaining addresses are already known/);
   assert.match(tool.description, /complete 64-character contact_ref exactly/);
@@ -103,7 +104,7 @@ test('a shortened contact reference is a correctable request error, without clai
     const invalid = await s.call('beta_get_verified_outreach_recipient', { ...run.args, revision: first.revision, ...selection });
     assert.equal(invalid.code, 'INVALID_OUTREACH_RECIPIENT_REFERENCE');
     assert.match(invalid.message, /copy.*complete.*contact_ref/i);
-    assert.match(invalid.message, /selection is unchanged/i);
+    assert.match(invalid.message, /for chat copy, use the CSM’s supplied addressee directly/i);
     assert.doesNotMatch(invalid.message, /address.*unavailable|read fresh evidence/i);
     assert.deepEqual(s.record(run.args.case_id), before);
   }

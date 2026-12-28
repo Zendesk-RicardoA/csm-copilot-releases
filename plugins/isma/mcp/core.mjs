@@ -174,8 +174,8 @@ export function evaluateOnboarding({ credentialState, packageResult }) {
     checks.company_identity = credentialState.identity?.state || "not_connected";
     action = nextSetupAction(
       "CONNECT_SNOWFLAKE_ZDP",
-      "Connect Snowflake/ZDP with your company account",
-      "Run the Snowflake/ZDP connection. Its approved browser sign-in verifies your company identity and read-only access, then run setup status again.",
+      "Check company data access",
+      "Run the Snowflake connection check to verify your company identity and read-only role. Complete browser sign-in if prompted.",
     );
   } else {
     checks.company_identity = "ready";
@@ -195,8 +195,8 @@ export function evaluateOnboarding({ credentialState, packageResult }) {
     checks.snowflake_zdp = credentialState.snowflake?.state || "not_connected";
     action = nextSetupAction(
       "CONNECT_SNOWFLAKE_ZDP",
-      "Connect Snowflake/ZDP",
-      "Complete Snowflake browser SSO with the company account, then run setup status again.",
+      "Check the Snowflake connection",
+      "Run the Snowflake connection check. Complete company browser sign-in if prompted.",
     );
   } else if (!action && credentialState.snowflake?.read_only_verified !== true) {
     checks.snowflake_zdp = "permission_not_verified";
@@ -299,8 +299,8 @@ export function evaluateJourneyAReadiness({ credentialState, packageResult }) {
     checks.company_identity = credentialState.identity?.state || "not_connected";
     action = nextSetupAction(
       "CONNECT_SNOWFLAKE_ZDP",
-      "Connect Snowflake/ZDP with your company account",
-      "Run the Snowflake/ZDP connection. Its approved browser sign-in verifies your company identity and read-only access, then run setup status again.",
+      "Check company data access",
+      "Run the Snowflake connection check to verify your company identity and read-only role. Complete browser sign-in if prompted.",
     );
   } else {
     checks.company_identity = "ready";
@@ -320,8 +320,8 @@ export function evaluateJourneyAReadiness({ credentialState, packageResult }) {
     checks.snowflake_zdp = credentialState.snowflake?.state || "not_connected";
     action = nextSetupAction(
       "CONNECT_SNOWFLAKE_ZDP",
-      "Connect Snowflake/ZDP",
-      "Complete Snowflake browser SSO with the company account, then run setup status again.",
+      "Check the Snowflake connection",
+      "Run the Snowflake connection check. Complete company browser sign-in if prompted.",
     );
   } else if (!action && credentialState.snowflake?.read_only_verified !== true) {
     checks.snowflake_zdp = "permission_not_verified";
@@ -414,7 +414,7 @@ export function evaluateCapabilityReadiness({ credentialState, packageResult, wo
       cta_queue: workflow === "outreach" ? (core.status === "ready" ? "ready" : "action_required") : "not_requested",
       account_brief: workflow === "outreach" ? (core.status === "ready" ? "ready" : "action_required") : "not_requested",
       contact_shortlist: workflow === "outreach" ? (core.status === "ready" ? "ready" : "action_required") : "not_requested",
-      gmail_draft: workflow === "outreach" ? "ready" : "not_requested",
+      gmail_draft: workflow === "outreach" ? "check_at_draft" : "not_requested",
     },
     signature_handling: workflow === 'outreach' ? { mode: 'gmail_native', local_profile_required: false,
       applied_automatically: false, applied_by: 'user_in_gmail',
@@ -514,7 +514,7 @@ export function nextGate(caseRecord) {
 
 export function bindRecommendationReviewPackage(
   caseRecord,
-  { reviewPackageDigest, sections, recommendationRefs = null, revision, testerId, now = new Date() },
+  { reviewPackageDigest, sections, recommendationRefs = null, reviewFormat, revision, testerId, now = new Date() },
 ) {
   if (caseRecord.tester_id !== testerId) {
     throw new BetaError("CASE_OWNER_MISMATCH", "The case belongs to another tester.");
@@ -583,6 +583,7 @@ export function bindRecommendationReviewPackage(
     digest: reviewPackageDigest,
     sections: RECOMMENDATION_REVIEW_SECTIONS,
     recommendation_refs: recommendationRefs,
+    ...(reviewFormat ? { review_format: reviewFormat } : {}),
     account_intelligence_core_digest: caseRecord.account_intelligence_core?.content_digest || null,
     revision,
     raw_customer_content_retained: false,
@@ -673,7 +674,7 @@ export function bindAccountIntelligenceCore(
   return updated;
 }
 
-export function approveGate(caseRecord, { gate, revision, testerId, note, now = new Date() }) {
+export function approveGate(caseRecord, { gate, revision, testerId, note, reviewDigest, now = new Date() }) {
   if (caseRecord.tester_id !== testerId) {
     throw new BetaError("CASE_OWNER_MISMATCH", "The case belongs to another tester.");
   }
@@ -709,7 +710,8 @@ export function approveGate(caseRecord, { gate, revision, testerId, note, now = 
   }
   const cleanNote = note ? assertSafeFreeText(note, "note", 240) : null;
   const updated = structuredClone(caseRecord);
-  updated.approvals.push({ gate, revision, tester_id: testerId, note: cleanNote, approved_at: now.toISOString() });
+  updated.approvals.push({ gate, revision, tester_id: testerId, note: cleanNote,
+    ...(reviewDigest ? { review_digest: reviewDigest } : {}), approved_at: now.toISOString() });
   updated.updated_at = now.toISOString();
   if (!nextGate(updated)) updated.status = "approved";
   return updated;

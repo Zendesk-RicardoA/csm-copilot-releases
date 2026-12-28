@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ISMA · Private presentation review</title><link rel="stylesheet" href="/styles.css"><script type="module" src="/local-review.js"></script></head>
+<body><a class="skip" href="#main">Skip to main content</a><header class="topbar"><a class="wordmark" href="/">ISMA<span>Presentation studio</span></a><span class="connection">Private local review · Editable Google Slides</span></header>
+<div class="workspace"><aside class="sidebar"><p class="eyebrow">Your account presentation</p><h2 id="account-name">Loading the selected account…</h2><p>Build and review your deck. Your full account brief stays in ISMA.</p><nav class="steps"><button class="step" aria-current="step">01 · Review the complete deck</button><button id="create-private" class="button primary" disabled>Create private Google Slides</button></nav><p id="creation-state" role="status">Review the exact version before creating its private draft.</p><a id="open-private-draft" class="button secondary" target="_blank" rel="noopener noreferrer" hidden>Open private Google Slides</a></aside>
+<main id="main"><div id="error" class="error" role="alert" hidden></div><div id="message" class="notice" role="status" hidden></div>
+<h1 id="review-heading">Review your presentation</h1>
+<p id="deck-language" class="helper" hidden></p><p id="conversation-basis" class="helper"></p><p id="evidence-status" class="helper"></p>
+<details id="interactions-section" class="evidence"><summary id="interactions-heading">Recent interactions</summary><div id="interactions" class="interaction-grid"></div></details>
+<details class="evidence"><summary>Account facts used in this deck</summary><p class="helper">This optional view shows the evidence behind the slides. The full account brief remains available in ISMA.</p><div id="source-sections"></div></details>
+<details id="gaps-section" class="evidence"><summary id="gaps-heading">Source gaps and decisions to confirm</summary><ul id="gaps-list"></ul></details>
+<details class="evidence"><summary>Proposed recommendations</summary><div id="recommendations"></div></details>
+<section id="maintained-search" class="evidence" hidden>
+<h2>Maintained slide library</h2>
+<p class="helper">Search the approved library, then review the slides you want to add.</p>
+<button id="search-maintained" class="button secondary">Search library</button>
+<form id="maintained-choices" hidden><div id="maintained-results"></div><label for="maintained-empty-reason">Reason if you leave out all library slides</label><input id="maintained-empty-reason" type="text"><button class="button secondary" type="submit">Review selection</button></form>
+<div id="maintained-review"></div>
+</section>
+<details id="library-section" class="evidence"><summary>Maintained slides selected for this deck</summary><div id="library-decisions"></div></details>
+<div class="review-grid"><div><div class="section-heading"><h2>Your deck</h2><span id="slide-count"></span></div>
+<details class="slide-settings"><summary>Choose optional slides</summary><div id="slide-options" class="option-grid"></div></details>
+<details id="supporting-slide-controls" class="slide-settings" hidden>
+<summary>Add a workflow walkthrough</summary>
+<form id="supporting-slide-form">
+<label for="supporting-phase">Place after phase</label><select id="supporting-phase" name="phase" required><option value="1">Phase 1</option><option value="2">Phase 2</option><option value="3">Phase 3</option><option value="4">Phase 4</option></select>
+<label for="supporting-reason">Why this walkthrough helps</label><textarea id="supporting-reason" name="reason" rows="2" maxlength="1500" required></textarea>
+<div id="supporting-fields"></div><button id="supporting-submit" class="button secondary" type="submit">Add walkthrough and check fit</button>
+</form>
+</details>
+<div id="slide-nav" class="slide-nav" aria-label="Select a slide"></div><div class="preview-toolbar"><button id="previous-slide" aria-label="Previous slide">←</button><strong id="selected-slide"></strong><button id="next-slide" aria-label="Next slide">→</button></div>
+<div id="slide-layout" class="preview-toolbar" hidden></div>
+<div id="native-preview" class="native-preview" role="img" aria-label="Preview of the selected presentation slide"></div><p id="preview-state" class="helper" role="status"></p>
+<details class="editor" open><summary>Edit this slide</summary><div id="field-editors"></div><button id="refresh-preview" class="button secondary">Refresh preview and check fit</button></details></div>
+<aside class="review-panel"><h2>Complete presentation</h2><p id="review-progress" role="status"></p><label class="check"><input id="review-confirm" type="checkbox" disabled><span>I reviewed the account evidence, proposed recommendations, selected slides and exact wording.</span></label><button id="approve" class="button primary" disabled>Use this version</button><p class="helper">Changing content clears the review and draft authorization.</p></aside></div>
+</main></div><footer class="app-footer">ISMA · Private presentation review on this laptop</footer></body></html>

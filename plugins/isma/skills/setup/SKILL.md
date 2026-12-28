@@ -102,18 +102,30 @@ research, source verification or full onboarding from release setup alone.
 
 ## Continue the existing setup controls
 
-Start with `beta_get_dependency_checklist` and `beta_start_setup_wizard`.
+Start with `beta_get_dependency_checklist` and `beta_start_setup_wizard` for setup.
 Choose the requested workflow, or `all` for a complete installation checklist.
-Use Plugin Management to inspect Gmail, Google Calendar, Google Drive and Slack;
-use the host's enabled tool inventory for Converge and Zendesk Help Center.
+Use `beta_setup_status` with `connect_snowflake_if_needed: true` when starting a task.
+It verifies the configured Snowflake connection and opens company sign-in if needed.
+After verification, continue the task in the same turn. Gmail and Drive checks apply
+when saving a draft or reading an approved renewal guide.
+
+Use the native profile or connection check first when the provider's tools are
+available. For Gmail or Drive, run its `get_profile` and pass a successful result
+as an observation with `dependency_id: "gmail"` or `"drive"`,
+`tools_available: true`, `connection_state: "verified"`, and
+`evidence_source: "native_probe"`. Pass only these bounded fields to
+`beta_get_dependency_checklist` or the wizard status or resume control. The
+checklist already uses ISMA's recorded Snowflake verification.
+
+Use Plugin Management to inspect an unclear installation or to resolve a
+specific install or connection action. Use the host's enabled tool inventory for
+Converge and Zendesk Help Center.
 Check the local Cerebro plugin with the supported Codex plugin list, without
 requiring a separate Cerebro MCP. It is optional for service ownership work.
-Use `beta_prepare_snowflake_setup` for the actual local Snowflake prerequisite
-check. Never inspect or print credentials. Return bounded observations through
-`beta_get_dependency_checklist`: installation, tool availability and connection
-state only. A package or exposed tool is installed, not yet verified. Use a
-harmless native profile/connection probe to mark access verified; do not run
-customer queries to complete onboarding.
+Use `beta_prepare_snowflake_setup` for local Snowflake prerequisites when needed.
+Report a provider's actual sign-in requirement, missing installation or access
+failure using its specific check. If a probe is unavailable, state which check
+is missing. Use harmless profile and connection probes for onboarding.
 
 Show every checklist row, including optional dependencies, with one of: ready,
 installed but not checked, missing, sign-in needed, blocked, optional or not
@@ -172,6 +184,6 @@ signature control to apply their saved signature before reviewing/sending it.
 Do not claim it was applied automatically. Preserve legacy private signature
 files without reading, refreshing or deleting them. Slides setup must not
 prevent book analysis or account preparation.
-Stop after setup; a setup request does not authorize a customer case, source
-acceptance run, email draft or deck. Follow the normal CSM Copilot workflow skill
-only when the user requests that work.
+If setup was part of an already requested task, resume that task once its
+preflight allows it. For a setup-only request, finish by reporting the setup
+result and any actual manual action.

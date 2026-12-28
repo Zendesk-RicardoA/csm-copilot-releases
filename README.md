@@ -6,13 +6,6 @@
 
 You need the Codex desktop app on your Mac and your company sign-in for the tools you use. Setup does not require a GitHub account or invitation.
 
-## Principles
-
-1. **Keep it clear.** Lead with the answer and the next step. Use plain language.
-2. **Verify before you act.** Check the account, source, and date. Say what’s missing or uncertain.
-3. **Keep the CSM in control.** Show the draft or proposed change. Get approval before sending, sharing, or updating a record.
-4. **Keep guidance current.** Verify changes against the source and fix outdated instructions where they live.
-
 ## Prompts to try
 
 - **After a customer call.** “Review yesterday’s customer calls. Show me what we promised, check what’s already done, and prepare the replies and Gainsight logs I need to review.” *Requires the Customer Meeting Follow-up skill.*

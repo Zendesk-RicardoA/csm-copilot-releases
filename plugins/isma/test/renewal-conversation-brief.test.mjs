@@ -179,7 +179,7 @@ test("all P0–P4 renewal CTA titles are eligible and non-renewal work is not", 
   }
   assert.equal(isRenewalCta({ priority: "P0", cta_title: "P0: Guide Adoption" }), false);
   assert.equal(isRenewalCta({ priority: "Other", cta_title: "Renewal" }), false);
-  assert.equal(renewalPreparationChoice({ priority: "P2", cta_title: "P2: Non-Monthly Renewal" }).choice_required, true);
+  assert.equal(renewalPreparationChoice({ priority: "P2", cta_title: "P2: Non-Monthly Renewal", cta_status: "New", cta_status_is_open: true }).choice_required, true);
   assert.equal(renewalPreparationChoice({ priority: "P2", cta_title: "P2: Non-Monthly Renewal" }, { explicitlyRequested: true }).preparation_mode, "renewal_conversation_brief");
 });
 
@@ -398,7 +398,7 @@ test("the CSM evidence display is a fixed table-only view with source states", (
   assert.equal(accountAndRenewal.rows.find((row) => row.field === "Renewal manager").value, "Invented Renewal Manager");
   assert.equal(ctaContext.rows.find((row) => row.field === "Monitor link").state, "checked");
   assert.equal(ctaContext.rows.find((row) => row.field === "Created").value, "2026-09-01 09:45 UTC");
-  assert.equal(ctaContext.rows.find((row) => row.field === "Deadline status").value, "Overdue");
+  assert.equal(ctaContext.rows.find((row) => row.field === "First-contact SLA status").value, "Overdue");
   assert.equal(ctaContext.rows.some((row) => row.field === "Action-deadline definition"), false);
   assert.equal(companyProfile.rows.find((row) => row.field === "CRM website").value, "https://example.invalid");
   assert.equal(companyProfile.rows.find((row) => row.field === "Company summary").value, "Invented healthcare company summary.");
@@ -437,7 +437,7 @@ test("the CSM evidence display is a fixed table-only view with source states", (
     accountContextRow: { ...gainsightRow, ...accountRow, ...renewalTimingRow, ...commercialSubscriptionsRow },
     metricRows: [],
     selectedCta: {
-      priority: "P0", title: "P0: Non-Monthly Renewal", status: "In Progress",
+      priority: "P0", title: "P0: Non-Monthly Renewal", status: "In Progress", due_at: "2026-09-07T09:45:32.000Z",
       created_at: "2026-09-01T09:45:32.000Z", action_deadline: "2026-09-08T09:45:32.000Z",
     },
     sourceStates: { account_context: "checked" },
@@ -446,7 +446,8 @@ test("the CSM evidence display is a fixed table-only view with source states", (
     accountIntelligence: inProgressReview.shared_account_intelligence,
     metricTable: { rows: [] },
   }).find((table) => table.id === "cta_context");
-  assert.equal(inProgressCtaContext.rows.find((row) => row.field === "Deadline status").value, "Overdue");
+  assert.equal(inProgressCtaContext.rows.find((row) => row.field === "First-contact SLA status").value, "Not applicable");
+  assert.equal(inProgressCtaContext.rows.find((row) => row.field === "Outcome deadline status").value, "Outcome overdue");
 });
 
 test("renewal evidence supplies complete customer-content review tables and rounded metric changes", () => {

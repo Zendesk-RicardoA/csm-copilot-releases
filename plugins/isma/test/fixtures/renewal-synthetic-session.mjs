@@ -2,6 +2,14 @@ const account = "Invented Orchard";
 const accountId = "001000000000000AAA";
 
 export function rowsFor(sql) {
+  if (sql.includes("best_accounts")) return [
+    {ROW_TYPE:"scope",SCOPE_COUNT:1,ACCOUNT_MATCH_COUNT:1},
+    {ROW_TYPE:"account",ACCOUNT_ID:accountId,ACCOUNT_NAME:account},
+  ];
+  if (sql.includes("account_requested_ctas")) return [{
+    CTA_ID:"invented-adoption", ACCOUNT_ID:accountId, CTA_NAME:"P1: Guide Adoption",
+    CTA_STATUS:"New", CTA_STATUS_IS_OPEN:true, CTA_OWNED:true, CTA_DUE_AT:"2099-01-01",
+  }];
   if (sql.includes("owned_open_ctas")) return [
     { ROW_TYPE: "scope", SCOPE_COUNT: 1 },
     {

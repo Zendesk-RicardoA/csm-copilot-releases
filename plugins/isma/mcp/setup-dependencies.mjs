@@ -18,13 +18,32 @@ function observationsById(observations) {
     if (!item || Object.keys(item).some(key => !['dependency_id', 'installed', 'tools_available', 'connection_state', 'evidence_source'].includes(key))
       || !IDS.has(item.dependency_id) || result.has(item.dependency_id)
       || [item.installed, item.tools_available].some(value => value !== undefined && typeof value !== 'boolean')
-      || !STATES.has(item.connection_state || 'not_checked') || !['host_inventory', 'native_probe'].includes(item.evidence_source)
+      || (item.connection_state !== undefined && !STATES.has(item.connection_state))
+      || !['host_inventory', 'native_probe'].includes(item.evidence_source)
       || (item.connection_state === 'verified' && (item.evidence_source !== 'native_probe' || item.tools_available !== true))) {
       throw new BetaError('INVALID_DEPENDENCY_OBSERVATION', 'Report only installation, tool availability and actual connection-check states. No account details or credentials are accepted.');
     }
     result.set(item.dependency_id, item);
   }
   return result;
+}
+
+export function mergeDependencyObservations(previous, updates) {
+  const merged = observationsById(previous);
+  for (const [id, update] of observationsById(updates)) {
+    const prior = merged.get(id);
+    const inventoryOnly = update.evidence_source === 'host_inventory'
+      && (update.connection_state ?? 'not_checked') === 'not_checked' && update.tools_available !== false;
+    // Inventory can add installation details but cannot replace a connection result.
+    const connection = inventoryOnly && prior?.evidence_source === 'native_probe' ? prior : update;
+    merged.set(id, {
+      ...prior,
+      ...update,
+      evidence_source: connection.evidence_source,
+      connection_state: connection.connection_state ?? 'not_checked',
+    });
+  }
+  return [...merged.values()];
 }
 
 function installationRequest(item) {
@@ -37,39 +56,59 @@ function installationRequest(item) {
   return { kind: 'private_setup', dependency_id: item.id };
 }
 
-export function buildDependencyChecklist({ workflow = 'all', observations = [], snowflake = null } = {}) {
+function nextDependencyAction(item, state) {
+  if (state === 'ready') return null;
+  if (state === 'missing') return installationRequest(item);
+  if (state === 'check_required') return { kind: 'host_inventory', dependency_id: item.id,
+    instruction: 'Check whether the provider is installed or its tools are available in this chat.' };
+  if (state === 'blocked') return { kind: 'connection_check', dependency_id: item.id,
+    instruction: 'Check the reported provider error or whether its tools are enabled in this chat.' };
+  return { kind: 'connection_check', dependency_id: item.id,
+    instruction: state === 'sign_in_needed' ? 'Complete this provider’s sign-in, then check the connection again.'
+      : 'Use a harmless native connection or profile check.' };
+}
+
+export function buildDependencyChecklist({ workflow = 'all', observations = [], snowflake = null, snowflakeConnection = null } = {}) {
   if (!WORKFLOWS.has(workflow)) throw new BetaError('INVALID_SETUP_WORKFLOW', 'Choose one supported workflow or all dependencies.');
   const observed = observationsById(observations);
   const rows = DEPENDENCIES.map(item => {
     const needed = workflow === 'all' || item.workflows.includes(workflow);
+    const required = needed && item.required && !item.optional_workflows?.includes(workflow);
     const evidence = observed.get(item.id);
-    let state = 'check_required', next_action = null;
-    if (item.id === 'snowflake' && snowflake) {
+    const snowflakeVerified = item.id === 'snowflake' && snowflakeConnection?.state === 'connected'
+      && snowflakeConnection.read_only_verified === true;
+    let state = 'check_required', nextAction = null;
+    let installed = evidence?.installed ?? null;
+    if (snowflakeVerified) {
+      state = 'ready';
+      installed = true;
+    } else if (item.id === 'snowflake' && snowflake) {
+      installed = snowflake.prerequisites?.cli === 'available';
       state = snowflake.prerequisites?.cli === 'missing' ? 'missing'
         : ['runtime_unsupported', 'blocked'].includes(snowflake.state) ? 'blocked' : 'installed_not_checked';
-      next_action = snowflake.next_action || null;
-      if (evidence?.connection_state === 'verified' && state === 'installed_not_checked') { state = 'ready'; next_action = null; }
-      else if (evidence?.connection_state === 'sign_in_needed') state = 'sign_in_needed';
+      nextAction = snowflake.next_action || null;
+      if (snowflake.state === 'configured' && snowflakeConnection?.failure_code === 'SNOWFLAKE_SIGN_IN_REQUIRED') {
+        state = 'sign_in_needed';
+      } else if (snowflake.state === 'configured' && snowflakeConnection?.state === 'connected') {
+        state = 'blocked';
+        nextAction = { code: 'VERIFY_READ_ONLY_ZDP_ACCESS', title: 'Verify read-only Snowflake access',
+          instruction: 'The current Snowflake role needs verification by the ISMA owner or data support.' };
+      }
     } else if (evidence) {
       state = evidence.connection_state === 'blocked' ? 'blocked'
         : evidence.connection_state === 'sign_in_needed' ? 'sign_in_needed'
         : evidence.connection_state === 'verified' ? 'ready'
+        : evidence.installed === true && evidence.tools_available === false ? 'blocked'
         : evidence.installed === true || evidence.tools_available === true ? 'installed_not_checked'
-        : evidence.installed === false || evidence.tools_available === false ? 'missing' : 'check_required';
+        : evidence.installed === false ? 'missing' : 'check_required';
     }
     const observed_state = state;
     if (!needed) state = 'not_needed';
-    else if (!item.required && state !== 'ready') state = 'optional';
+    else if (!required && state !== 'ready') state = 'optional';
     return { dependency_id: item.id, title: item.title, kind: item.kind,
-      required: needed && item.required, state, observed_state,
-      installed: evidence?.installed ?? (item.id === 'snowflake' && snowflake ? snowflake.prerequisites?.cli === 'available' : null),
-      connection_checked: evidence?.connection_state === 'verified',
-      next_action: needed ? next_action || (observed_state === 'ready' ? null
-        : ['installed_not_checked', 'sign_in_needed'].includes(observed_state)
-          ? { kind: 'connection_check', dependency_id: item.id,
-            instruction: observed_state === 'sign_in_needed' ? 'Complete this provider\'s own sign-in, then resume the same checklist. Do not reinstall an installed component.'
-              : 'Use a harmless native connection/profile check for this installed provider. Tool discovery alone is not verified access. Do not reinstall it.' }
-          : installationRequest(item)) : null };
+      required, state, observed_state, installed,
+      connection_checked: observed_state === 'ready',
+      next_action: needed ? nextAction || nextDependencyAction(item, observed_state) : null };
   });
   return { product_name: 'ISMA', workflow, rows,
     inspection_requests: rows.filter(row => row.state === 'check_required' || (row.state === 'optional' && row.observed_state === 'check_required'))

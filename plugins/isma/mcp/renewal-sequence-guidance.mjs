@@ -1,10 +1,11 @@
 import { BetaError } from "./core.mjs";
+import { ctaUnghostingGuidance, RENEWAL_SEQUENCE_DAYS, FIRST_CONTACT_SLA_DAYS } from "./cta-work-policy.mjs";
 
 const GUIDANCE = {
-  P0: { action_window_days: 7, sequence_days: [1, 3, 6, 8], ae_alignment_reminder: true },
-  P1: { action_window_days: 14, sequence_days: [1, 3, 6, 10], ae_alignment_reminder: true },
-  P2: { action_window_days: null, sequence_days: [1, 3, 6, 10, 12], ae_alignment_reminder: false },
-  P3: { action_window_days: null, sequence_days: [1, 4, 8, 12], ae_alignment_reminder: false },
+  P0: { action_window_days: FIRST_CONTACT_SLA_DAYS.P0, sequence_days: RENEWAL_SEQUENCE_DAYS.P0, ae_alignment_reminder: true },
+  P1: { action_window_days: FIRST_CONTACT_SLA_DAYS.P1, sequence_days: RENEWAL_SEQUENCE_DAYS.P1, ae_alignment_reminder: true },
+  P2: { action_window_days: null, sequence_days: RENEWAL_SEQUENCE_DAYS.P2, ae_alignment_reminder: false },
+  P3: { action_window_days: null, sequence_days: RENEWAL_SEQUENCE_DAYS.P3, ae_alignment_reminder: false },
 };
 
 export function getRenewalSequenceGuidance(priority) {
@@ -23,6 +24,13 @@ export function getRenewalSequenceGuidance(priority) {
   return {
     priority,
     ...guidance,
+    action_window_applies_only_to_status: "New",
+    action_window_anchor: "CTA creation",
+    cadence_anchor: "first_actual_outreach",
+    outcome_deadline_source: "CTA due date",
+    unghosting: ctaUnghostingGuidance(priority),
+    partner_unresponsive: ctaUnghostingGuidance(priority, { partnerScenario: "partner_unresponsive" }),
+    partner_approved_customer_silent: ctaUnghostingGuidance(priority, { partnerScenario: "partner_approved_customer_silent" }),
     source_use: "Read the selected approved sequence in its current source at draft time. Do not copy a stored version into the plugin.",
     send_state: "not_sent",
     review_required: true,

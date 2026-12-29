@@ -26,6 +26,24 @@ async function reviewed(s, email, copy) {
   return proof;
 }
 
+test('an expired preview cache preserves existing Gmail review and performs no additional queries', { timeout: 15000 }, async t => {
+  const s = start(t), run = await prepareMultiRecipientCase(s);
+  const email = await prepare(s, run, run.final.recommended_contacts[0].contact_ref);
+  assert.equal(email.isError, false);
+  const before = s.record(run.args.case_id);
+  const queries = s.queryCount();
+  const args = { ...run.args, preview_context_only: true };
+  const preview = await s.call('beta_continue_journey_a_contact_evidence', args);
+  assert.equal(preview.code, 'CONTACT_EVIDENCE_RUN_EXPIRED');
+  assert.match(preview.message, /facts already shown in chat/);
+  assert.equal(preview.email_ref, undefined);
+  assert.equal(preview.to, undefined);
+  const invalid = await s.call('beta_continue_journey_a_contact_evidence', { ...args, to: 'supplied@example.invalid' });
+  assert.equal(invalid.code, 'INVALID_INPUT');
+  assert.equal(s.queryCount(), queries);
+  assert.deepEqual(s.record(run.args.case_id), before);
+});
+
 test('a verified individual target immediately requests a complete unapproved chat preview before email reviews', { timeout: 15000 }, async t => {
   const s = start(t), run = await prepareMultiRecipientCase(s), queries = s.queryCount();
   const email = await prepare(s, run, run.final.recommended_contacts[0].contact_ref);

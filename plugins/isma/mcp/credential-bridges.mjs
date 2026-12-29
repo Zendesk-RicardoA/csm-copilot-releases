@@ -51,6 +51,7 @@ export function parseSnowflakeProbe(stdout, { connectionName, approvedReadOnlyRo
 export function probeSnowflakeZdp({
   connectionName = "zdp-global",
   approvedReadOnlyRoles = [],
+  command = "snow",
   runner = spawnSync,
   configFactory = createTemporarySnowflakeConfig,
 }) {
@@ -62,7 +63,7 @@ export function probeSnowflakeZdp({
     // provider. Test the named connection first so external-browser SSO is
     // launched when it is needed, then probe only the minimum identity fields.
     connectionTest = runner(
-      "snow",
+      command,
       ["--config-file", temporary.configPath, "connection", "test", "-c", connectionName],
       { encoding: "utf8", timeout: 120000, env: temporary.env },
     );
@@ -70,7 +71,7 @@ export function probeSnowflakeZdp({
       throwLocalProbeFailure(connectionTest, 'connection_test');
     }
     result = runner(
-      "snow",
+      command,
       ["--config-file", temporary.configPath, "sql", "-c", connectionName, "-q", PROBE_SQL, "--format", "json"],
       { encoding: "utf8", timeout: 120000, env: temporary.env },
     );

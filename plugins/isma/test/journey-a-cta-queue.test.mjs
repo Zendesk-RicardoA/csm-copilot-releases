@@ -23,7 +23,8 @@ test("the queue keeps only owned in-book CTAs and puts P0 before P1", () => {
     { CTA_ID: "cta-moved", ACCOUNT_ID: "account-3", ACCOUNT_NAME: "Invented Three", CTA_NAME: "P0: Non-Monthly Renewal", CTA_STATUS: "New", CTA_CREATED_AT: "2026-09-01T12:00:00Z", CTA_STATUS_IS_OPEN: true, CTA_DISPOSITION: "ownership_alert" },
   ], now);
   assert.deepEqual(result.queue.map((item) => item.priority), ["P0", "P1"]);
-  assert.equal(result.queue[0].action_deadline, "2026-09-15T12:00:00.000Z");
+  assert.equal(result.queue[0].action_deadline, null);
+  assert.equal(result.queue[0].action_state, "not_applicable");
   assert.equal(result.queue[1].action_deadline, "2026-09-03T12:00:00.000Z");
   assert.equal(result.queue[0].cta_status, "In progress");
   assert.equal(result.ownership_alerts.length, 1);
@@ -94,8 +95,8 @@ test("the default CTA display is a complete grouped table, not a newest-item sum
   assert.equal(table.includes("and others"), false);
   assert.ok(table.indexOf("### P0") < table.indexOf("### P1"));
   assert.ok(table.indexOf("### P1") < table.indexOf("### Other open CTAs"));
-  assert.match(table, /\| P0 \| Invented P0 \| P0: Non-Monthly Renewal \| In progress \| 2026-09-08 \| 2026-09-15 \| Due soon \|/);
-  assert.equal(table.includes("| P0 | Invented P0 | P0: Non-Monthly Renewal | In progress | 2026-09-08 | 2026-09-15 | No action deadline |"), false);
+  assert.match(table, /\| P0 \| Invented P0 \| P0: Non-Monthly Renewal \| In progress \| 2026-09-08 \| Not applicable \| Due date missing \|/);
+  assert.doesNotMatch(table, /2026-09-15/);
 });
 
 test("the Snowflake query derives the signed-in CSM and applies one CTA-owner filter", () => {
@@ -108,6 +109,7 @@ test("the Snowflake query derives the signed-in CSM and applies one CTA-owner fi
   assert.match(query, /company\.SUCCESS_OWNER_C_GC = authenticated_csm\.GSID/);
   assert.match(query, /cta\.COMPANY_ID = company\.GSID/);
   assert.match(query, /cta\.CREATED_DATE AS cta_created_at/);
+  assert.match(query, /LEAST_IGNORE_NULLS\(cta\.DUE_DATE::TIMESTAMP_NTZ,[\s\S]*LOWER\(TRIM\(status_pl.NAME\)\) = 'new'[\s\S]*DATEADD\(day, 7,[\s\S]*DATEADD\(day, 14,[\s\S]*LIMIT 101/);
   assert.match(query, /cta\.MONITOR_LINK_GC AS cta_monitor_link/);
   assert.match(query, /cta\.cta_monitor_link/);
   assert.match(query, /cta\.STATUS_ID = status_pl\.GSID/);

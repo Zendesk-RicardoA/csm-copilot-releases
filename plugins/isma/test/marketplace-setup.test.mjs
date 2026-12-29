@@ -8,6 +8,8 @@ import {applyMarketplaceSetup, inspectMarketplaceSetup, verifyMarketplaceSetup} 
 
 const moduleFile = fileURLToPath(new URL('../mcp/marketplace-setup.mjs', import.meta.url));
 
+import {assertInstallableReleaseDescriptor} from '../mcp/release-compatibility.mjs';
+import {appFoundryBundleFingerprint} from '../mcp/app-foundry-release-acceptance.mjs';
 import {fixture} from "./fixtures/marketplace-setup-fixture.mjs";
 
 test('Git-only installation is not live readiness, and checking setup changes nothing', () => fixture(({options, state}) => {
@@ -42,7 +44,7 @@ test('wrong version, changed plugin, incomplete proof and changed controls fail 
     () => {pack.release_descriptor.package_version = '0.1.0-other';},
     () => {pack.release_descriptor.technical_verification.stages.source_tests.status = 'failed';},
     () => {pack.release_descriptor.status = 'development_candidate';},
-    () => {pack.release_descriptor.acceptance.non_owner_installation = 'not_run';},
+    () => {pack.release_descriptor.acceptance.live_workflows.outreach = 'pending';},
     () => {pack.files['limited-beta-runtime.json'] = '{}';},
     () => {pack.files['credential-state.json'] = '{}';},
   ]) {
@@ -53,6 +55,17 @@ test('wrong version, changed plugin, incomplete proof and changed controls fail 
   Object.assign(pack, original); save(); fs.appendFileSync(path.join(plugin, 'mcp/reader.mjs'), '// changed');
   assert.throws(() => verifyMarketplaceSetup({...options, setupFile: file}), /match|integrity|differ/i);
   assert.equal(fs.existsSync(state), false);
+}));
+
+test('stable setup treats an independent install as optional and still checks live acceptance', () => fixture(({options, pack, file, save}) => {
+  const acceptance=pack.release_descriptor.acceptance;
+  delete acceptance.non_owner_installation;
+  delete acceptance.non_owner_installation_waiver;
+  save();
+  assert.doesNotThrow(()=>verifyMarketplaceSetup({...options,setupFile:file}));
+  acceptance.live_workflows.meeting_prep='pending';
+  save();
+  assert.throws(()=>verifyMarketplaceSetup({...options,setupFile:file}),/acceptance/);
 }));
 
 test('extra plugin files, setup symlinks and private-state symlinks are rejected', () => fixture(({root, options, file, state, plugin}) => {
@@ -81,3 +94,39 @@ test('the CLI accepts setup metadata through stdin and never prints its values',
   assert.equal(JSON.parse(result.stdout).customer_data_read, false);
   assert.ok(!result.stdout.includes('operator@example.invalid')); assert.ok(!result.stderr.includes('operator@example.invalid'));
 });
+
+test('installation accepts exact App Foundry reviews and only the Outreach saved-draft waiver', () => fixture(({pack}) => {
+  const descriptor = pack.release_descriptor;
+  const acceptance = descriptor.acceptance;
+  for (const section of [acceptance, descriptor]) {
+    delete section.approved_master_bindings;
+    delete section.approved_master_binding_fingerprint;
+  }
+  const prefix = 'marketplace/plugins/isma/';
+  descriptor.artifact_files[prefix + 'mcp/app-foundry-release-acceptance.mjs'] = 'a'.repeat(64);
+  for (const file of ['host-shared-execution.mjs', 'renewal-template-assembly.mjs']) {
+    descriptor.artifact_files[prefix + 'shared-presentations/src/' + file] = 'b'.repeat(64);
+  }
+  descriptor.app_foundry_bundle_sha256 = acceptance.app_foundry_bundle_sha256 = appFoundryBundleFingerprint(descriptor.artifact_files);
+  const review = Object.fromEntries(['native_deck_sha256', 'native_revision_sha256', 'compiled_plan_sha256', 'slide_order_sha256']
+    .map(key => [key, 'c'.repeat(64)]));
+  Object.assign(review, {owner_only: true, verified: true});
+  acceptance.app_foundry_reviews = {meeting_prep: review, renewal_preparation: {...review,
+    shared_source_sha256: 'e'.repeat(64), shared_source_version_sha256: 'f'.repeat(64)}};
+  acceptance.live_workflows.outreach = 'read_only_passed_saved_draft_check_waived';
+  const waiver = {check: 'outreach_saved_unsent_gmail_draft', decision: 'owner_waived', package_sha256: descriptor.package_sha256,
+    verified_account: true, verified_contact: true, native_evidence_attached: true, gmail_write_invoked: false};
+  acceptance.outreach_saved_draft_waiver = waiver;
+  assert.equal(assertInstallableReleaseDescriptor(descriptor), descriptor);
+  for (const change of [
+    draft => {draft.acceptance.outreach_saved_draft_waiver.package_sha256 = 'f'.repeat(64);},
+    draft => {draft.acceptance.outreach_saved_draft_waiver.gmail_write_invoked = true;},
+    draft => {draft.acceptance.live_workflows.daily_focus = acceptance.live_workflows.outreach;},
+    draft => {delete draft.acceptance.app_foundry_reviews.renewal_preparation.shared_source_version_sha256;},
+    draft => {draft.app_foundry_bundle_sha256 = 'f'.repeat(64);},
+    draft => {delete draft.artifact_files[prefix + 'mcp/app-foundry-release-acceptance.mjs'];},
+  ]) {
+    const changed = structuredClone(descriptor); change(changed);
+    assert.throws(() => assertInstallableReleaseDescriptor(changed), /acceptance|binding/);
+  }
+}));

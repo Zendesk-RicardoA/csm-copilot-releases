@@ -6,6 +6,10 @@
 
 You need the Codex desktop app on your Mac and your company sign-in for the tools you use. Setup does not require a GitHub account or invitation.
 
+## App Foundry decks
+
+Use App Foundry in Renewal Prep or Meeting Prep to create a private Google Slides draft from the maintained company slides. Review the wording before authorizing the draft.
+
 ## Prompts to try
 
 - **After a customer call.** “Review yesterday’s customer calls. Show me what we promised, check what’s already done, and prepare the replies and Gainsight logs I need to review.” *Requires the Customer Meeting Follow-up skill.*

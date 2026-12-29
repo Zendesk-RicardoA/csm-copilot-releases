@@ -36,14 +36,18 @@ test("meeting prep reads full account core without a CTA or call transcript", as
   const queries = [];
   const session = { query: async (sql, options) => { queries.push({ sql, options }); return [scope, account]; } };
   const progress = [];
+  const selectedAccounts = [];
   const result = await readMeetingPrepAccountBriefWithSession({
     session,
     accountName: "Invented",
     onProgress: (event) => progress.push(event.stage),
-    readAccountEvidence: async ({ accountId: selected, selectedCta, session: selectedSession }) => {
+    onAccountSelected: (selection) => selectedAccounts.push(selection),
+    readAccountEvidence: async ({ accountId: selected, selectedCta, session: selectedSession, rbaTrendMonths }) => {
       assert.equal(selected, accountId);
+      assert.deepEqual(selectedAccounts, [{ accountId, accountName: account.ACCOUNT_NAME }]);
       assert.equal(selectedCta, null);
       assert.equal(selectedSession, session);
+      assert.equal(rbaTrendMonths, 24);
       return {
         review_package: { shared_account_intelligence: { contract: "AccountIntelligenceCoreV1", account: { identity_state: "authoritative" }, sections: { account_header: {} } } },
         account_intelligence_receipt: { content_digest: "a".repeat(64) },
@@ -69,6 +73,59 @@ test("meeting prep reads full account core without a CTA or call transcript", as
     readAccountEvidence: async () => ({ review_package: { shared_account_intelligence: result.account_brief },
       account_intelligence_receipt: result.account_intelligence_receipt, source_durations_ms: {} }) });
   assert.deepEqual(limits.map((event) => event.stage_deadline_seconds), [120, 300]);
+});
+
+test("the optional account callback follows owned CTA revalidation and cannot delay or fail the brief", async () => {
+  const calls = [];
+  let timelineSelection;
+  const ctaId = "invented-owned-cta";
+  const cta = {
+    ROW_TYPE: "cta", CTA_ID: ctaId, ACCOUNT_ID: accountId, ACCOUNT_NAME: account.ACCOUNT_NAME,
+    CTA_NAME: "P0: Invented renewal", CTA_STATUS: "New", CTA_STATUS_IS_OPEN: true, CTA_DISPOSITION: "queue",
+  };
+  const result = await readMeetingPrepAccountBriefWithSession({
+    session: { query: async () => {
+      calls.push("query");
+      return calls.length === 1 ? [scope, account] : [scope, cta];
+    } },
+    accountName: "Invented",
+    ownedCtaSelection: { accountId, ctaId },
+    onAccountSelected: async (selected) => {
+      calls.push("callback");
+      timelineSelection = selected;
+      throw new Error("Invented optional connector failure");
+    },
+    readAccountEvidence: async ({ selectedCta }) => {
+      assert.deepEqual(calls, ["query", "query", "callback"]);
+      assert.deepEqual(timelineSelection, { accountId, accountName: account.ACCOUNT_NAME });
+      assert.equal(selectedCta.title, cta.CTA_NAME);
+      return {
+        review_package: { shared_account_intelligence: { contract: "AccountIntelligenceCoreV1", sections: {} } },
+        account_intelligence_receipt: {},
+      };
+    },
+  });
+  assert.doesNotMatch(JSON.stringify(result), new RegExp(accountId));
+});
+
+test("an unresolved account or stale owned CTA never starts the optional callback", async () => {
+  const never = () => assert.fail("Unverified selections must not start another source");
+  const noAccount = await readMeetingPrepAccountBriefWithSession({
+    session: { query: async () => [{ ...scope, ACCOUNT_MATCH_COUNT: 0 }] },
+    accountName: "Invented",
+    onAccountSelected: never,
+    readAccountEvidence: never,
+  });
+  assert.equal(noAccount.status, "account_not_found");
+
+  let attempt = 0;
+  await assert.rejects(readMeetingPrepAccountBriefWithSession({
+    session: { query: async () => ++attempt === 1 ? [scope, account] : [scope] },
+    accountName: "Invented",
+    ownedCtaSelection: { accountId, ctaId: "invented-stale-cta" },
+    onAccountSelected: never,
+    readAccountEvidence: never,
+  }), { code: "MEETING_PREP_CTA_SCOPE_CHANGED" });
 });
 
 test("temporary account brief job is owner-bound and shows progress", async () => {
@@ -194,4 +251,33 @@ test("selected-call presentation stops on owner, account or case receipt mismatc
   for (const bad of [{ account_ref_digest: "c".repeat(64), case_id: caseRecord.case_id }, { account_ref_digest: caseRecord.account_ref_digest, case_id: "other-case" }]) {
     assert.throws(() => projectMeetingPrepBrief(result, { caseRecord: { ...caseRecord, derived_evidence: { finding_count: 2, source_receipt: bad } }, ownerRef: caseRecord.tester_id, evidenceAvailable: true }), { code: "SELECTED_CALL_ACCOUNT_MISMATCH" });
   }
+});
+
+test("account continuation wakes at in-book identity and again when the brief finishes", async () => {
+  const jobs = new MeetingPrepAccountBriefJobs();
+  const ownerRef = "invented-owner";
+  let finishRead;
+  const unfinishedRead = new Promise(resolve => { finishRead = resolve; });
+  const started = jobs.start({ ownerRef, read: () => unfinishedRead });
+  const keys = { ref: started.account_brief_ref, ownerRef };
+  const selection = { accountId, accountName: account.ACCOUNT_NAME };
+  const settledThisTurn = wait => Promise.race([
+    wait.then(() => true),
+    new Promise(resolve => setImmediate(resolve, false)),
+  ]);
+
+  const identityWait = jobs.waitForProgress({ ...keys, waitMs: 1_000 });
+  jobs.rememberOutreachSelection({ ...keys, selection, accountScope: "named_account" });
+  assert.equal(await settledThisTurn(identityWait), false);
+  jobs.rememberOutreachSelection({ ...keys, selection, accountScope: "csm_book" });
+  assert.equal(await settledThisTurn(identityWait), true);
+  assert.equal(jobs.poll(keys).status, "in_progress");
+  assert.equal(jobs.outreachSelection(keys).accountId, accountId);
+
+  const completionWait = jobs.waitForProgress({ ...keys, waitMs: 1_000 });
+  jobs.rememberOutreachSelection({ ...keys, selection, accountScope: "csm_book" });
+  assert.equal(await settledThisTurn(completionWait), false);
+  finishRead({ status: "ready" });
+  assert.equal(await settledThisTurn(completionWait), true);
+  assert.equal(jobs.poll(keys).status, "ready");
 });

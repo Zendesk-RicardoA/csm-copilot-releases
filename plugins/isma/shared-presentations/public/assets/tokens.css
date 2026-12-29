@@ -1,0 +1,194 @@
+/**
+ * Zendesk Brand Design Tokens
+ *
+ * This file is the AUTHORITATIVE source of truth for all design values
+ * in the Zendesk brand system. If a value in any reference file conflicts
+ * with this file, this file wins. Never hardcode values — always reference
+ * a token from this file.
+ *
+ * Source: Zendesk Brand Style Guide v2026
+ *
+ * Usage:
+ *   @import 'tokens.css';
+ *   OR copy these :root variables into your stylesheet
+ */
+
+:root {
+  /* ===== PRIMARY COLORS ===== */
+  --color-coconut: #FFFFFF;
+  --color-licorice: #11110D;
+  --color-matcha: #D1F470;
+  --color-sesame: #F5F5F2;
+  --color-fern: #203524;
+
+  /* ===== SECONDARY PALETTE ===== */
+  --color-cactus: #A1D78F;
+  --color-pineapple: #FEEB7E;
+  --color-shamrock: #2D4C33;
+
+  /* ===== MATCHA TONAL SCALE ===== */
+  --color-matcha-000: #E6FAAB;
+  --color-matcha-100: #D1F470;
+  --color-matcha-200: #B2DA56;
+  --color-matcha-300: #92BF3B;
+  --color-matcha-400: #70A32A;
+  --color-matcha-500: #4E8336;
+  --color-matcha-600: #355E34;
+
+  /* ===== SESAME TONAL SCALE ===== */
+  --color-sesame-100: #F5F5F2;
+  --color-sesame-200: #E5E5E2;
+  --color-sesame-300: #D5D5D2;
+  --color-sesame-400: #B4B4B0;
+  --color-sesame-500: #90918C;
+  --color-sesame-600: #6C6C68;
+  --color-sesame-700: #42433E;
+
+  /* ===== NEUTRAL LIGHT MODE (Licorice-based) ===== */
+  --color-neutral-light-79: rgba(17, 17, 13, 0.79);
+  --color-neutral-light-47: rgba(17, 17, 13, 0.47);
+  --color-neutral-light-32: rgba(17, 17, 13, 0.32);
+  --color-neutral-light-18: rgba(17, 17, 13, 0.18);
+  --color-neutral-light-11: rgba(17, 17, 13, 0.11);
+  --color-neutral-light-5: rgba(17, 17, 13, 0.05);
+
+  /* ===== NEUTRAL DARK MODE (White-based) ===== */
+  --color-neutral-dark-79: rgba(255, 255, 255, 0.79);
+  --color-neutral-dark-47: rgba(255, 255, 255, 0.47);
+  --color-neutral-dark-32: rgba(255, 255, 255, 0.32);
+  --color-neutral-dark-20: rgba(255, 255, 255, 0.20);
+  --color-neutral-dark-13: rgba(255, 255, 255, 0.13);
+  --color-neutral-dark-7: rgba(255, 255, 255, 0.07);
+  --color-neutral-dark-5: rgba(255, 255, 255, 0.05);
+
+  /* ===== DATA VIZ - CYAN ===== */
+  --color-dataviz-cyan-100: #C6F1EE;
+  --color-dataviz-cyan-200: #90DACD;
+  --color-dataviz-cyan-300: #42AF9B;
+  --color-dataviz-cyan-400: #00876E;
+  --color-dataviz-cyan-500: #004A3C;
+
+  /* ===== DATA VIZ - BLUE ===== */
+  --color-dataviz-blue-100: #D5ECFF;
+  --color-dataviz-blue-200: #B2DCFF;
+  --color-dataviz-blue-300: #89C7FA;
+  --color-dataviz-blue-400: #65A3D6;
+  --color-dataviz-blue-500: #3A78AA;
+
+  /* ===== DATA VIZ - LAVENDER ===== */
+  --color-dataviz-lavender-100: #D7DAF6;
+  --color-dataviz-lavender-200: #BAC0ED;
+  --color-dataviz-lavender-300: #949CDE;
+  --color-dataviz-lavender-400: #7F86C0;
+  --color-dataviz-lavender-500: #474D7D;
+
+  /* ===== DATA VIZ - PURPLE ===== */
+  --color-dataviz-purple-100: #EFDEFF;
+  --color-dataviz-purple-200: #E5CCFE;
+  --color-dataviz-purple-300: #DAB6FD;
+  --color-dataviz-purple-400: #C39BEB;
+  --color-dataviz-purple-500: #956DBD;
+
+  /* ===== DATA VIZ - STATE COLORS ===== */
+  --color-dataviz-matcha-100: #D1F470;
+  --color-dataviz-matcha-600: #355E34;
+  --color-dataviz-red-100: #FF4949;
+  --color-dataviz-red-200: #831F15;
+  --color-dataviz-yellow-100: #FFDB5C;
+  --color-dataviz-yellow-200: #725E17;
+
+  /* ===== SPACING SCALE ===== */
+  --spacer-8: 8px;
+  --spacer-12: 12px;
+  --spacer-16: 16px;
+  --spacer-24: 24px;
+  --spacer-40: 40px;
+  --spacer-56: 56px;
+  --spacer-72: 72px;
+  --spacer-96: 96px;
+
+  /* ===== TYPOGRAPHY ===== */
+  --font-family: 'Zendesk Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'Zendesk Mono', 'Courier New', monospace;
+
+  /* Font weights */
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  /* H1 */
+  --font-size-h1: 42px;
+  --font-weight-h1: 500;
+  --line-height-h1: 44.1px;
+
+  /* H2 */
+  --font-size-h2: 30px;
+  --font-weight-h2: 500;
+  --line-height-h2: 34.5px;
+
+  /* H3 */
+  --font-size-h3: 21px;
+  --font-weight-h3: 500;
+  --line-height-h3: 26.25px;
+
+  /* H4 */
+  --font-size-h4: 15px;
+  --font-weight-h4: 600;
+  --line-height-h4: 21.75px;
+
+  /* Body / Paragraph */
+  --font-size-paragraph: 15px;
+  --font-weight-paragraph: 400;
+  --line-height-paragraph: 21.75px;
+
+  /* Paragraph Large */
+  --font-size-paragraph-large: 21px;
+  --font-weight-paragraph-large: 400;
+  --line-height-paragraph-large: 26.25px;
+
+  /* Supertitle */
+  --font-size-supertitle: 12px;
+  --font-weight-supertitle: 700;
+  --line-height-supertitle: 14.3px;
+  --letter-spacing-supertitle: 0.75px;
+
+  /* Caption */
+  --font-size-caption: 13px;
+  --font-weight-caption: 400;
+  --line-height-caption: 18.2px;
+
+  /* ===== SHADOWS ===== */
+  --shadow-ss1: 0px 2px 4px rgba(0, 0, 0, 0.08);
+  --shadow-ss2: 0px 4px 12px rgba(0, 0, 0, 0.05);
+  --shadow-s1: 0px 8px 24px rgba(0, 0, 0, 0.08);
+  --shadow-s2: 0px 16px 28px rgba(0, 0, 0, 0.08);
+  --shadow-s3: 0px 24px 36px rgba(0, 0, 0, 0.16);
+  --shadow-s4: 0px 10px 50px 20px rgba(0, 0, 0, 0.3);
+
+  /* ===== BORDER RADIUS ===== */
+  --radius-xxs: 4px;
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 40px;
+  --radius-xxl: 100px;
+}
+
+/* ===== INTERACTIVE STATES ===== */
+:root {
+  --color-hover-light: rgba(17, 17, 13, 0.05);
+  --color-hover-dark: rgba(255, 255, 255, 0.07);
+  --color-active-light: rgba(17, 17, 13, 0.11);
+  --color-active-dark: rgba(255, 255, 255, 0.13);
+
+  /* Focus ring */
+  --focus-ring-width: 2px;
+  --focus-ring-color-light: #11110D;
+  --focus-ring-color-dark: #FFFFFF;
+  --focus-ring-offset: 2px;
+
+  /* Transitions */
+  --transition-button: background 0.15s ease;
+}

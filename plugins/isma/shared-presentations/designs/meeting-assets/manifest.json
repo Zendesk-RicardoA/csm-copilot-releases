@@ -1,0 +1,293 @@
+{
+  "schemaVersion": "1.0",
+  "assets": [
+    {
+      "key": "s01_background",
+      "file": "s01_background.png",
+      "sha256": "5184c236e8f1e43d9fbf9495c8e53c8d4d50f465b8daef17aa43a2a6e7f8b498",
+      "bytes": 81850
+    },
+    {
+      "key": "s01_slide_4",
+      "file": "s01_slide_4.png",
+      "sha256": "28684f6abf8cafbdcf8e78385e033a2397dfb0f76aa1031c7a2b29e6294fe028",
+      "bytes": 10695
+    },
+    {
+      "key": "s01_slide_7",
+      "file": "s01_slide_7.png",
+      "sha256": "78675d844b423087ef7950be2b65bb10792e5413a7ce0b815869479a677313d1",
+      "bytes": 4078162
+    },
+    {
+      "key": "s01_slide_8",
+      "file": "s01_slide_8.png",
+      "sha256": "6bb416165525ea45303412ebadda23f39f4a489bd6b37a6508cf619037ff2bf4",
+      "bytes": 2928363
+    },
+    {
+      "key": "s02_layout_1",
+      "file": "s02_layout_1.png",
+      "sha256": "04ce68a8555897f83a2f2756d4bcf88dbc4b08f66bb9b69a8fffbe9d8431b60d",
+      "bytes": 9064
+    },
+    {
+      "key": "s03_background",
+      "file": "s03_background.png",
+      "sha256": "5184c236e8f1e43d9fbf9495c8e53c8d4d50f465b8daef17aa43a2a6e7f8b498",
+      "bytes": 81850
+    },
+    {
+      "key": "s21_background",
+      "file": "s21_background.png",
+      "sha256": "5184c236e8f1e43d9fbf9495c8e53c8d4d50f465b8daef17aa43a2a6e7f8b498",
+      "bytes": 81850
+    },
+    {
+      "key": "s22_slide_4_1",
+      "file": "s22_slide_4_1.png",
+      "sha256": "3516e2f46131d6866d7ccd72d30ce2f98e363e46d9acb696ad889c414e4a6b44",
+      "bytes": 7163
+    },
+    {
+      "key": "s22_slide_4_2",
+      "file": "s22_slide_4_2.png",
+      "sha256": "9f9a5d49a92b73345c43053799ced31c86454652b4d8112504a66e5d72c3f370",
+      "bytes": 5272
+    },
+    {
+      "key": "s22_slide_6_1",
+      "file": "s22_slide_6_1.png",
+      "sha256": "402d4eef96f1c707e157854383dbf3c1cdfe7e1f96a730fb1105c49463855108",
+      "bytes": 4784
+    },
+    {
+      "key": "s22_slide_6_2",
+      "file": "s22_slide_6_2.png",
+      "sha256": "9ab793166a9108040a75734e3b8457a9469ac96b72341d8d1ac7063f0f24c249",
+      "bytes": 5210
+    },
+    {
+      "key": "s22_slide_6_3",
+      "file": "s22_slide_6_3.png",
+      "sha256": "44dbd18a2bcf42b447672a7a1cbb61e0cda041fe1700f3897de5e4d01a51f0ea",
+      "bytes": 5731
+    },
+    {
+      "key": "s22_slide_6_4",
+      "file": "s22_slide_6_4.png",
+      "sha256": "c68bb676a89962ad4851a6a7056818e9161028a5a5137abb760bb35b2f9e834e",
+      "bytes": 5377
+    },
+    {
+      "key": "s22_slide_7_1",
+      "file": "s22_slide_7_1.png",
+      "sha256": "3b1555d6c8de487f5759c58659589e489b8e92911999bbe654c30152056897da",
+      "bytes": 1316
+    },
+    {
+      "key": "s22_slide_7_2",
+      "file": "s22_slide_7_2.png",
+      "sha256": "41758e0eaa64cf850e643044cbd25fa57c45e3329852c545a2936d14c3d078f4",
+      "bytes": 3932
+    },
+    {
+      "key": "s22_slide_8",
+      "file": "s22_slide_8.png",
+      "sha256": "746c003da6d8b1c9458ef81bcbf6e69969546604773205ea840f5424c385fb9d",
+      "bytes": 6952
+    },
+    {
+      "key": "s22_slide_9",
+      "file": "s22_slide_9.png",
+      "sha256": "eb0abfd63592f9205abf32c6b9a87dd898cdbdd8de3baa0c1b168070649905ce",
+      "bytes": 2533050
+    },
+    {
+      "key": "s23_layout_1",
+      "file": "s23_layout_1.png",
+      "sha256": "41b46b8bda9eba3655787df04455093298efc4944a335e3a804441321222bd5b",
+      "bytes": 34154
+    },
+    {
+      "key": "library_explore_s01_slide_10",
+      "file": "library_explore_s01_slide_10.png",
+      "sha256": "dda1996c2b504777985ea3e1e3316239335e3463e68c5a03406721dac0c29a15",
+      "bytes": 488009
+    },
+    {
+      "key": "library_explore_s01_slide_11",
+      "file": "library_explore_s01_slide_11.png",
+      "sha256": "37950ff2d4ad6a4d0510e2d87fbb7e252d22402ba6913854ea00061928faefd6",
+      "bytes": 500269
+    },
+    {
+      "key": "library_explore_s01_slide_12",
+      "file": "library_explore_s01_slide_12.png",
+      "sha256": "9ec14c58503723fed2429703a9151065a9c9ea01b766e62f9f89bc57362fbeac",
+      "bytes": 442065
+    },
+    {
+      "key": "library_explore_s01_slide_13",
+      "file": "library_explore_s01_slide_13.png",
+      "sha256": "2c566dc122834d12d4a0d40b23daf1461af52118b579d8a1fed20f0b15127095",
+      "bytes": 507600
+    },
+    {
+      "key": "library_explore_s01_slide_14",
+      "file": "library_explore_s01_slide_14.png",
+      "sha256": "8038ba242622f7dbbef28aca7bdca6942ba80d9642cfae34857eacd05835e6cd",
+      "bytes": 410394
+    },
+    {
+      "key": "library_explore_s01_slide_15",
+      "file": "library_explore_s01_slide_15.png",
+      "sha256": "84575368fb424a14cf7346add407e97764519224135fbaf85b5ec0e8253fa8b9",
+      "bytes": 8077
+    },
+    {
+      "key": "library_knowledge_s01_background",
+      "file": "library_knowledge_s01_background.png",
+      "sha256": "80a6ec83f4bd7a456821e265ae9f7b6fe8a1801858943bccc5402f837ed0db31",
+      "bytes": 30032
+    },
+    {
+      "key": "library_sla_s01_slide_2",
+      "file": "library_sla_s01_slide_2.png",
+      "sha256": "7c74f9bb2e0ae1d329cea6541dfe4a3e221c0b89a7a46b01713dff6100ffeaa7",
+      "bytes": 142945
+    },
+    {
+      "key": "library_sla_s01_slide_3",
+      "file": "library_sla_s01_slide_3.png",
+      "sha256": "b771e97af7cb740c135ceef983b40d9a54fe99df7752fba9c43265a2addaf595",
+      "bytes": 310147
+    },
+    {
+      "key": "library_explore_s01_slide_1_decoration",
+      "file": "library_explore_s01_slide_1_decoration.png",
+      "sha256": "73fe5b469362a4c235d7e363fa57bdbf02040f99f4dc92a4cee5d680034b11a1",
+      "bytes": 19410
+    },
+    {
+      "key": "library_explore_s01_slide_4_decoration",
+      "file": "library_explore_s01_slide_4_decoration.png",
+      "sha256": "a0a9715eaf2e17be0f703f348a2bb66b597e80a520fc8c46a9147d59c89c42b7",
+      "bytes": 19553
+    },
+    {
+      "key": "library_explore_s01_slide_6_decoration",
+      "file": "library_explore_s01_slide_6_decoration.png",
+      "sha256": "a0a9715eaf2e17be0f703f348a2bb66b597e80a520fc8c46a9147d59c89c42b7",
+      "bytes": 19553
+    },
+    {
+      "key": "library_explore_s01_slide_8_decoration",
+      "file": "library_explore_s01_slide_8_decoration.png",
+      "sha256": "a0a9715eaf2e17be0f703f348a2bb66b597e80a520fc8c46a9147d59c89c42b7",
+      "bytes": 19553
+    },
+    {
+      "key": "library_sla_s01_slide_4_decoration",
+      "file": "library_sla_s01_slide_4_decoration.png",
+      "sha256": "aba6d7ea7db8faccf952d616e2aa65423e2d7c48a33fd368cd9639e53c347924",
+      "bytes": 24460
+    },
+    {
+      "key": "library_sla_s01_slide_6_decoration",
+      "file": "library_sla_s01_slide_6_decoration.png",
+      "sha256": "c9e8c5731dffb125bbe28f459998c856c039816daf267d4b45d1e63683f7ed15",
+      "bytes": 10182
+    },
+    {
+      "key": "library_knowledge_s01_slide_3_decoration",
+      "file": "library_knowledge_s01_slide_3_decoration.png",
+      "sha256": "674297818cfac8384c940c1fa3de971fac16631fa838ac4e34937d8bcc09a99e",
+      "bytes": 4159
+    },
+    {
+      "key": "library_knowledge_s01_slide_4_decoration",
+      "file": "library_knowledge_s01_slide_4_decoration.png",
+      "sha256": "15783c488a0ee4b94bbdf938846592abc1f653c275665866a32909d97091fa5b",
+      "bytes": 4162
+    },
+    {
+      "key": "library_knowledge_s01_slide_5_decoration",
+      "file": "library_knowledge_s01_slide_5_decoration.png",
+      "sha256": "afe131914fe97eb1317bd1677bdff55c86c7362bf9c84c4eaabcbcc695989b76",
+      "bytes": 4158
+    },
+    {
+      "key": "library_knowledge_s01_slide_6_decoration",
+      "file": "library_knowledge_s01_slide_6_decoration.png",
+      "sha256": "79d8777e9b128c32a90367431b7f6c78fe1c2ea1a2a9421d87841f1f3760bb3d",
+      "bytes": 4149
+    },
+    {
+      "key": "library_knowledge_s01_slide_7_decoration",
+      "file": "library_knowledge_s01_slide_7_decoration.png",
+      "sha256": "c016573bc701cb97092b0edda2ae4a309db3606c2c5348ce1d46cfd2a70aa923",
+      "bytes": 4196
+    },
+    {
+      "key": "library_knowledge_s01_slide_8_decoration",
+      "file": "library_knowledge_s01_slide_8_decoration.png",
+      "sha256": "48cedd3e3e9d77be0772e0141c74b944bdb8504e4917f2b39d132efa5957faa0",
+      "bytes": 2223
+    },
+    {
+      "key": "library_knowledge_s01_slide_9_decoration",
+      "file": "library_knowledge_s01_slide_9_decoration.png",
+      "sha256": "48cedd3e3e9d77be0772e0141c74b944bdb8504e4917f2b39d132efa5957faa0",
+      "bytes": 2223
+    },
+    {
+      "key": "library_knowledge_s01_slide_10_decoration",
+      "file": "library_knowledge_s01_slide_10_decoration.png",
+      "sha256": "48cedd3e3e9d77be0772e0141c74b944bdb8504e4917f2b39d132efa5957faa0",
+      "bytes": 2223
+    },
+    {
+      "key": "library_knowledge_s01_slide_11_decoration",
+      "file": "library_knowledge_s01_slide_11_decoration.png",
+      "sha256": "48cedd3e3e9d77be0772e0141c74b944bdb8504e4917f2b39d132efa5957faa0",
+      "bytes": 2223
+    },
+    {
+      "key": "library_knowledge_s01_slide_12_decoration",
+      "file": "library_knowledge_s01_slide_12_decoration.png",
+      "sha256": "48cedd3e3e9d77be0772e0141c74b944bdb8504e4917f2b39d132efa5957faa0",
+      "bytes": 2223
+    },
+    {
+      "key": "library_knowledge_s01_slide_13_decoration",
+      "file": "library_knowledge_s01_slide_13_decoration.png",
+      "sha256": "48cedd3e3e9d77be0772e0141c74b944bdb8504e4917f2b39d132efa5957faa0",
+      "bytes": 2223
+    },
+    {
+      "key": "library_knowledge_s01_slide_14_decoration",
+      "file": "library_knowledge_s01_slide_14_decoration.png",
+      "sha256": "48cedd3e3e9d77be0772e0141c74b944bdb8504e4917f2b39d132efa5957faa0",
+      "bytes": 2223
+    },
+    {
+      "key": "library_knowledge_s01_slide_15_decoration",
+      "file": "library_knowledge_s01_slide_15_decoration.png",
+      "sha256": "48cedd3e3e9d77be0772e0141c74b944bdb8504e4917f2b39d132efa5957faa0",
+      "bytes": 2223
+    },
+    {
+      "key": "library_knowledge_s01_slide_16_decoration",
+      "file": "library_knowledge_s01_slide_16_decoration.png",
+      "sha256": "48cedd3e3e9d77be0772e0141c74b944bdb8504e4917f2b39d132efa5957faa0",
+      "bytes": 2223
+    },
+    {
+      "key": "library_knowledge_s01_slide_17_decoration",
+      "file": "library_knowledge_s01_slide_17_decoration.png",
+      "sha256": "48cedd3e3e9d77be0772e0141c74b944bdb8504e4917f2b39d132efa5957faa0",
+      "bytes": 2223
+    }
+  ]
+}

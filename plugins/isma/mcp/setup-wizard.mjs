@@ -15,7 +15,7 @@ function step(state, title, action, blocking = true) {
   return { state, title, next_action: action, blocking };
 }
 
-export function buildSetupWizardStatus({ core, signature, salesforce, presenter, renderer, sharedSources, dependencyChecklist = null }) {
+export function buildSetupWizardStatus({ core, salesforce, presenter, renderer, sharedSources, dependencyChecklist = null }) {
   const steps = {
     snowflake: step(core.status === "ready" ? "ready" : "action_required", "Company data access", core.next_action),
     salesforce_direct_verification: step(
@@ -40,17 +40,22 @@ export function buildSetupWizardStatus({ core, signature, salesforce, presenter,
   const next = STEPS.map((key) => ({ key, ...steps[key] })).find((item) => item.blocking && item.state === "action_required") || null;
   const dependency = dependencyChecklist?.rows.find(row => row.required && ['missing', 'sign_in_needed', 'blocked'].includes(row.state));
   const unchecked = dependencyChecklist?.rows.some(row => row.required && ['check_required', 'installed_not_checked'].includes(row.state));
+  const status = next || dependency ? "action_required" : unchecked ? 'available_unverified' : "ready";
   return {
     command: "Start setup wizard",
-    status: next || dependency ? "action_required" : unchecked ? 'available_unverified' : "ready",
-    next_action: next?.next_action || dependency?.next_action || (unchecked ? { code: 'VERIFY_SETUP_DEPENDENCIES', title: 'Check the installed connections', instruction: 'Complete the returned host inventory and harmless connection checks. Installed software alone is not verified access.' } : null),
+    status,
+    next_action: next?.next_action || dependency?.next_action || (unchecked ? {
+      code: 'VERIFY_SETUP_DEPENDENCIES',
+      title: 'Check the required connections',
+      instruction: 'Use the available profile checks first. Pass the results back as observations. Use host inventory when a tool’s availability is unclear.',
+    } : null),
     steps,
     dependency_checklist: dependencyChecklist,
     signature_handling: nativeGmailSignatureHandling(),
-    completion_message: next || dependency
-      ? "Complete the next step, then say “resume setup wizard.” You can still use any Copilot capability that is already ready."
-      : unchecked ? 'Installation is present or still needs checking. Verify the required connections before calling this workflow ready.'
-        : "Setup is complete for the selected workflow. Insert your saved signature in Gmail when reviewing a draft. Shared renewal sources are checked during renewal preparation.",
+    completion_message: status === 'action_required' ? 'Continue with the required setup step shown above.'
+      : status === 'available_unverified' ? 'Some required setup checks still need results.'
+        : dependencyChecklist?.workflow === 'outreach' ? 'Company data access is ready for outreach research.'
+          : 'The required setup checks for this scope are complete.',
   };
 }
 

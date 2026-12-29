@@ -77,7 +77,7 @@ export function prepareOutreachEmail(record, { ownerRef, revision, evidenceRunRe
   const current = account(record, ownerRef, revision);
   if (!REF.test(contactRef || '')) throw new BetaError('INVALID_OUTREACH_RECIPIENT_REFERENCE', 'Copy the complete contact_ref exactly from the existing verified shortlist. Do not restart account research.');
   if (current.contact_verification?.completed_evidence_digest !== hash(evidenceRunRef || '')) throw new BetaError('OUTREACH_RECIPIENT_MISMATCH', 'Use the completed contact evidence for this same account.');
-  if (SHARED.some(gate => !current.approvals?.some(item => item.gate === gate && item.revision === revision))) throw new BetaError('REVIEW_INCOMPLETE', 'Review the shared work selection and account evidence once before preparing individual emails.');
+  if (SHARED.some(gate => !current.approvals?.some(item => item.gate === gate && item.revision === revision))) throw new BetaError('REVIEW_INCOMPLETE', 'Review the shared work selection and account evidence before preparing individual Gmail drafts. You can show the requested copy in chat now.');
   const contactDigest = hash(contactRef);
   const existing = record.outreach_emails?.find(item => item.contact_digest === contactDigest);
   if (existing) {

@@ -27,7 +27,7 @@ function field(row, name) {
 }
 
 function sqlLiteral(value) {
-  return `'${String(value).replaceAll("'", "''")}'`;
+  return `'${String(value).replaceAll("\\", "\\\\").replaceAll("'", "''")}'`;
 }
 
 function requireAccountName(accountName) {

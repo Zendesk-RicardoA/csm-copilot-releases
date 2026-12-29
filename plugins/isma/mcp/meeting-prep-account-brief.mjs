@@ -2,10 +2,14 @@ import crypto from "node:crypto";
 
 import { BetaError } from "./core.mjs";
 import { buildMeetingPrepAccountScopeSql } from "./meeting-prep-call-selection.mjs";
-import { readRenewalConversationEvidenceWithSession } from "./renewal-conversation-brief.mjs";
+import { readRenewalConversationEvidenceWithSession, renewalPreparationChoice } from "./renewal-conversation-brief.mjs";
 import { assessAccountIntelligenceCompleteness, buildAccountIntelligenceDisplay } from "./account-intelligence-display.mjs";
 import { ACCOUNT_EVIDENCE_FIRST_PASS_MS } from "./account-evidence-read-plan.mjs";
 import { verifyManagerSelectedAccountWithSession } from './manager-account-search.mjs';
+import { meetingPrepAccountName, readSourceNamedMeetingPrepAccount } from "./meeting-prep-named-account.mjs";
+import { OUTSIDE_NOTE, readRequestedCta } from "./account-work-request.mjs";
+import { readOwnedMeetingPrepCtaWithSession } from "./journey-a-cta-queue.mjs";
+export { NAMED_MEETING_PREP_SCOPE } from "./meeting-prep-named-account.mjs";
 
 const ACCOUNT_ID = /^001[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/;
 const DIGEST = /^[a-f0-9]{64}$/;
@@ -69,47 +73,118 @@ export function resolveMeetingPrepBriefAccount(rows) {
   return { status: "selected", accountId };
 }
 
-export async function readMeetingPrepAccountBriefWithSession({ session, accountName = null, accountRefDigest = null, managerSelection = null, managerAuthority = null, onProgress = null, readAccountEvidence = readRenewalConversationEvidenceWithSession } = {}) {
+export async function readNamedMeetingPrepAccountWithSession({
+  session, accountName = null, accountRefDigest = null, authority,
+  timeoutMs = MEETING_PREP_ACCOUNT_SCOPE_TIMEOUT_MS,
+}) {
+  let inBook;
+  if (accountName !== null) {
+    const name = meetingPrepAccountName(accountName);
+    const normalized = name.toUpperCase();
+    const rows = await session.query(buildMeetingPrepAccountScopeSql({ accountName: name }), { timeoutMs });
+    const scope = rows?.find(row => field(row, "ROW_TYPE") === "scope");
+    if (scope && Number(field(scope, "SCOPE_COUNT")) === 1) {
+      const current = resolveMeetingPrepBriefAccount(rows);
+      if (current.status === "selected") {
+        const match = rows.find(row => field(row, "ROW_TYPE") === "account");
+        inBook = { ...current, accountName: field(match, "ACCOUNT_NAME"), account_scope: "csm_book" };
+        if (inBook.accountId.toUpperCase() === normalized || inBook.accountName?.trim().toUpperCase() === normalized) return inBook;
+      }
+      if (current.status === "account_selection_required"
+        && current.accounts.some(account => account.account_display_name.trim().toUpperCase() === normalized)) return current;
+    } else if (!scope) {
+      throw new BetaError("MEETING_PREP_SCOPE_UNAVAILABLE", "The current-book account lookup could not be verified.");
+    }
+  }
+  // An exact account outside the book must win over an in-book name fragment.
+  const source = await readSourceNamedMeetingPrepAccount({ session, accountName, accountRefDigest, authority, timeoutMs });
+  return inBook && source.status === "selected" && inBook.accountId === source.accountId ? inBook : source;
+}
+
+export async function readMeetingPrepAccountBriefWithSession({ session, accountName = null, accountRefDigest = null, managerSelection = null, managerAuthority = null, namedAuthority = null, selectedCta = null, ctaRequest = undefined, ownedCtaSelection = null, namedPilotSelection = null, onProgress = null, onAccountSelected = null, readAccountEvidence = readRenewalConversationEvidenceWithSession } = {}) {
   if (!session || typeof session.query !== "function" || [accountName, accountRefDigest, managerSelection].filter(Boolean).length !== 1) {
     throw new BetaError("MEETING_PREP_ACCOUNT_SCOPE_REQUIRED", "Provide one account name or one active meeting-prep case.");
   }
   onProgress?.({ stage: "account_scope", stage_deadline_seconds: MEETING_PREP_ACCOUNT_SCOPE_TIMEOUT_MS / 1000 });
-  let rows;
   let selection;
-  if (managerSelection) {
-    selection = { status: 'selected', ...await verifyManagerSelectedAccountWithSession({ session, selection: managerSelection, authority: managerAuthority, onProgress }) };
-  } else {
   try {
-    rows = await session.query(
-      accountRefDigest ? buildMeetingPrepCaseAccountScopeSql(accountRefDigest) : buildMeetingPrepAccountScopeSql({ accountName }),
-      { timeoutMs: MEETING_PREP_ACCOUNT_SCOPE_TIMEOUT_MS },
-    );
+    if (accountName && namedPilotSelection) {
+      selection = namedPilotSelection;
+    } else if (managerSelection) {
+      selection = { status: "selected", ...await verifyManagerSelectedAccountWithSession({
+        session, selection: managerSelection, authority: managerAuthority, onProgress,
+      }) };
+    } else if (namedAuthority) {
+      selection = await readNamedMeetingPrepAccountWithSession({
+        session, accountName, accountRefDigest, authority: namedAuthority,
+      });
+    } else {
+      const sql = accountRefDigest ? buildMeetingPrepCaseAccountScopeSql(accountRefDigest) : buildMeetingPrepAccountScopeSql({ accountName });
+      const rows = await session.query(sql, { timeoutMs: MEETING_PREP_ACCOUNT_SCOPE_TIMEOUT_MS });
+      selection = resolveMeetingPrepBriefAccount(rows);
+      if (selection.status === "selected") {
+        const matched = rows.find(row => field(row, "ROW_TYPE") === "account" && field(row, "ACCOUNT_ID") === selection.accountId);
+        selection.accountName = field(matched, "ACCOUNT_NAME");
+      }
+    }
   } catch (error) {
     if (error?.code === "SNOWFLAKE_SESSION_TIMEOUT") {
-      throw new BetaError("MEETING_PREP_ACCOUNT_READ_TIMEOUT", "The in-book account check timed out; no account brief was returned.");
+      throw new BetaError("MEETING_PREP_ACCOUNT_READ_TIMEOUT", "The account lookup timed out; no account brief was returned.");
     }
     throw error;
   }
-  selection = resolveMeetingPrepBriefAccount(rows);
-  }
   if (selection.status !== "selected") return selection;
+  const scopeWarning = selection.account_scope === "named_account" ? OUTSIDE_NOTE : null;
+  let directCtaRef = null;
+  if (ctaRequest !== undefined) {
+    if (ownedCtaSelection || selectedCta || accountRefDigest) {
+      throw new BetaError("INVALID_CTA_REQUEST", "Use one named account and one task request.");
+    }
+    onProgress?.({ stage: "selected_cta_scope", stage_deadline_seconds: 25 });
+    const match = await readRequestedCta({session, accountId: selection.accountId, request: ctaRequest});
+    if (match.status !== "selected") return {...match, scope_warning: scopeWarning};
+    directCtaRef = match.work_item_ref;
+    selectedCta = match.selectedCta;
+  }
+  if (ownedCtaSelection) {
+    if (ownedCtaSelection.accountId !== selection.accountId) {
+      throw new BetaError("MEETING_PREP_CTA_ACCOUNT_MISMATCH", "The selected CTA belongs to a different account.");
+    }
+    onProgress?.({ stage: "selected_cta_scope", stage_deadline_seconds: 25 });
+    selectedCta = await readOwnedMeetingPrepCtaWithSession({ session, selection: ownedCtaSelection });
+  }
+  if (typeof onAccountSelected === "function") {
+    const canonicalName = typeof selection.accountName === "string" && selection.accountName.trim()
+      ? selection.accountName.trim() : "Selected account";
+    try {
+      // The optional handoff can finish independently of the account brief.
+      void Promise.resolve(onAccountSelected({ accountId: selection.accountId, accountName: canonicalName }, selection.account_scope || "csm_book")).catch(() => {});
+    } catch { /* Optional observers do not affect the account brief. */ }
+  }
   onProgress?.({ stage: "account_evidence", stage_deadline_seconds: ACCOUNT_EVIDENCE_FIRST_PASS_MS / 1000 });
   const evidence = await readAccountEvidence({
     accountId: selection.accountId,
-    selectedCta: null,
+    selectedCta,
+    rbaTrendMonths: 24,
     session,
     onProgress,
   });
   const brief = evidence.review_package.shared_account_intelligence;
   const completeness = assessAccountIntelligenceCompleteness(brief);
   return {
-    account_scope: managerSelection ? 'manager_selected_account' : 'csm_book',
+    account_scope: selection.account_scope || "csm_book",
+    scope_warning: scopeWarning,
+    renewal_suggestion_available: selectedCta ? renewalPreparationChoice({
+      cta_title: selectedCta.title, priority: selectedCta.priority, cta_status: selectedCta.status,
+      cta_status_is_open: Boolean(directCtaRef || ownedCtaSelection),
+    }).applies : false,
+    ...(directCtaRef ? {selected_cta_ref: directCtaRef} : {}),
     status: completeness.state === "needs_evidence" ? "source_gap" : completeness.state,
     account_brief: brief,
     account_brief_completeness: completeness,
     account_brief_read_state: completeness.read_state,
     account_brief_read_summary: completeness.read_summary,
-    account_brief_display: buildAccountIntelligenceDisplay(brief),
+    account_brief_display: buildAccountIntelligenceDisplay(brief, {scopeWarning}),
     account_intelligence_receipt: evidence.account_intelligence_receipt,
     performance_slide_proposals: Object.entries(evidence.account_intelligence_receipt.performance_coverage || {}).map(([evidence, available]) => ({ evidence, available,
       proposed_layout: evidence === "year_over_year" ? "supporting_metric" : evidence,
@@ -146,7 +221,7 @@ export function projectMeetingPrepBrief(result, { caseRecord, ownerRef, selectio
         ? { state: "selected_pending", note: "A call is selected and its processing is authorized. Transcript findings are not yet bound; customer goals and commitments remain unverified." }
         : { state: "unavailable", note: "The selected call is no longer in temporary memory. Repeat the authorized selection flow before processing it; this account brief does not prove that its transcript was read." };
   return { ...result, case_call_context: context,
-    account_brief_display: buildAccountIntelligenceDisplay(result.account_brief, { callContext: context, displayFocus, displayDetails }) };
+    account_brief_display: buildAccountIntelligenceDisplay(result.account_brief, { callContext: context, displayFocus, displayDetails, scopeWarning: result.scope_warning }) };
 }
 
 /** Temporary, owner-bound progress and result; customer evidence never enters case state. */
@@ -161,10 +236,46 @@ export class MeetingPrepAccountBriefJobs {
     for (const [ref, job] of this.jobs) if (job.expiresAt <= this.now()) this.jobs.delete(ref);
   }
 
-  matchingReceipt({ ownerRef, accountRefDigest }) {
+  rememberOutreachSelection({ ref, ownerRef, selection, accountScope }) {
+    const job = this.jobs.get(ref);
+    if (!job || job.ownerRef !== ownerRef || job.expiresAt <= this.now() || accountScope !== "csm_book") return;
+    const { accountId, accountName } = selection;
+    if (!ACCOUNT_ID.test(accountId || "") || typeof accountName !== "string"
+      || !accountName.trim() || ["Selected account", "Unnamed account"].includes(accountName)) return;
+    job.outreachSelection = { accountId, accountName: accountName.trim() };
+    for (const notify of job.waiters || []) notify();
+  }
+
+  outreachSelection({ ref, ownerRef }) {
+    const job = this.jobs.get(ref);
+    if (!job || job.ownerRef !== ownerRef || job.expiresAt <= this.now() || job.status === "failed" || !job.outreachSelection) return null;
+    return { ...job.outreachSelection, expiresAt: job.expiresAt };
+  }
+
+  waitForProgress({ ref, ownerRef, waitMs }) {
+    const job = this.jobs.get(ref);
+    if (!job || job.ownerRef !== ownerRef || job.status !== "in_progress" || waitMs <= 0) return Promise.resolve();
+    const waitingForIdentity = !job.outreachSelection;
+    job.waiters ??= new Set();
+    return new Promise(resolve => {
+      const finish = () => {
+        clearTimeout(timer);
+        job.waiters.delete(notify);
+        resolve();
+      };
+      const notify = () => {
+        if (job.status !== "in_progress" || (waitingForIdentity && job.outreachSelection)) finish();
+      };
+      const timer = setTimeout(finish, waitMs);
+      job.waiters.add(notify);
+    });
+  }
+
+  matchingReceipt({ ownerRef, accountRefDigest, selectedCtaRef = null }) {
     this.prune();
     const matches = [...this.jobs.values()].filter((job) => job.ownerRef === ownerRef
       && job.status === "ready"
+      && (job.result?.selected_cta_ref ?? null) === selectedCtaRef
       && job.result?.account_intelligence_receipt?.account_ref_digest === accountRefDigest);
     matches.sort((a, b) => b.startedAt - a.startedAt);
     return matches[0]?.result.account_intelligence_receipt || null;
@@ -202,6 +313,8 @@ export class MeetingPrepAccountBriefJobs {
         job.error = error instanceof BetaError
           ? { code: error.code, message: error.message, details: Object.fromEntries(diagnosticKeys.filter((key) => error.details?.[key] != null).map((key) => [key, error.details[key]])) }
           : { code: "MEETING_PREP_BRIEF_FAILED", message: "The account brief read failed before returning evidence." };
+      }).finally(() => {
+        for (const notify of job.waiters || []) notify();
       });
     return this.poll({ ref, ownerRef });
   }

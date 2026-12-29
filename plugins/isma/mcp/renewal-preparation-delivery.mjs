@@ -20,7 +20,7 @@ const SOURCE_NAMES = Object.freeze({
   historical_sla_policies: 'historical SLA configuration',
 });
 const REVIEW_GATES = ['identity', 'evidence', 'renewal_hypotheses', 'renewal_content'];
-const GATE_NAMES = { identity: 'account and CTA identity', evidence: 'account evidence', renewal_hypotheses: 'proposed focus areas', renewal_content: 'exact customer wording' };
+const GATE_NAMES = { identity: 'the account and any selected task', evidence: 'account evidence', renewal_hypotheses: 'proposed focus areas', renewal_content: 'exact customer wording' };
 const FILE_SAFETY_ERRORS = new Set(['ACCOUNT_BRIEF_CHART_STORAGE_UNSAFE', 'ACCOUNT_BRIEF_CHART_CLEANUP_FAILED']);
 const readyStates = new Set(['evidence_ready', 'evidence_ready_with_gaps', 'needs_csm_decision', 'native_fit_required', 'review_ready', 'draft_action_pending']);
 const displayError = () => new BetaError('RENEWAL_PREPARATION_DISPLAY_INVALID', 'The approved renewal display could not be assembled without losing information. Keep the current evidence; do not replace it with a shorter summary or start another read.');
@@ -74,13 +74,34 @@ function actionFor(run, record, projected) {
   return { kind: 'needs_csm_decision', instruction: 'Review the available evidence, candidates and gaps. Add relevant context, retry later or skip this account using the existing controls; do not invent missing cards.' };
 }
 
+function nativeSupplement(state) {
+  if (!state) return "";
+  const timeline = state.gainsight.timeline;
+  const rows = timeline.rows || [];
+  const literal = value => String(value ?? "—").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/\[/g, "&#91;").replace(/\]/g, "&#93;").replace(/\r?\n/g, " ");
+  const activity = rows.length
+    ? "| Date | Recorded activity type |\n| --- | --- |\n"
+      + rows.map(row => "| " + [row.date, row.type].map(value => cell(literal(value))).join(" | ") + " |").join("\n")
+    : "";
+  const scope = "The monthly support table uses the instance with the most measured history. Ticket channels use all mapped instances with recorded activity.";
+  const note = timeline.reason || (timeline.state === "pending"
+    ? "Timeline evidence was pending when this brief was ready. You can request a Timeline recheck." : "");
+  const offer = state.beacon_offer
+    ? "### Optional Beacon commercial check\n\n" + cell(state.beacon_offer.reason)
+      + "\n\nSuggested question: " + literal(state.beacon_offer.question) : "";
+  return ["### Support reporting scope\n\n" + scope, "### Gainsight Timeline\n\n" + [activity, note].filter(Boolean).join("\n\n"), offer]
+    .filter(Boolean).join("\n\n");
+}
+
 function result(body, metadata) {
   return { isError: false, content: [{ type: 'text', text: body }, { type: 'text', text: JSON.stringify(metadata) }], structuredContent: metadata };
 }
 
 /** Every callback is a fixed existing capability supplied by the server, never a caller-selected tool or query. */
 export async function continueRenewalPreparation({ caseId, runId, ownerRef, packageVersion, waitSeconds = 25,
-  localFileDeliveryAuthorized = false, getRun, getCase, projectEvidence, createChart, nowMs = Date.now }) {
+  localFileDeliveryAuthorized = false, getRun, getCase, projectEvidence, createChart,
+  nativeConnectorState = () => null, accountTimelineMetadata = () => ({}), nowMs = Date.now }) {
   if (!Number.isInteger(waitSeconds) || waitSeconds < 0 || waitSeconds > 25 || typeof localFileDeliveryAuthorized !== 'boolean') {
     throw new BetaError('INVALID_INPUT', 'Use a wait of zero to 25 seconds and explicit temporary-image authorization.');
   }
@@ -164,8 +185,10 @@ export async function continueRenewalPreparation({ caseId, runId, ownerRef, pack
     if (offerCharts) chartText += `${chartText ? '\n\n' : ''}Charts are available from this evidence. You can authorize private temporary images, deleted within 15 minutes or when the brief expires, without another account read.`;
     const body = display.sections.map(section => section.markdown + (section.id === 'support_operations' && chartText ? `\n\n${chartText}` : '')).join('\n\n');
     const action = actionFor(run, record, projected);
+    const nativeState = nativeConnectorState(run);
+    const supplement = nativeSupplement(nativeState);
     if (offerCharts) run.preparationChartOfferPrepared = true;
-    return result(`${body}\n\n## Renewal content to choose\n\n${candidates}\n\n${action.instruction}`, {
+    return result(`${body}${supplement ? "\n\n" + supplement : ""}\n\n## Renewal content to choose\n\n${candidates}\n\n${action.instruction}`, {
       contract: 'renewal-preparation-delivery-v1', status: run.state, case_id: caseId, renewal_conversation_run_id: runId,
       revision: record.revision, next_action: action, delivery_contract: display.delivery_contract,
       candidate_table_ids: projected.customer_content_review.tables.map(table => table.id),
@@ -176,6 +199,8 @@ export async function continueRenewalPreparation({ caseId, runId, ownerRef, pack
         remaining_seconds: Math.max(0, Math.ceil((run.expiresAt - nowMs()) / 1000)), extends_on_activity: false },
       chart_delivery: deliveries, chart_visibility: 'unverified', chart_authorization_offer_included: offerCharts,
       execution_receipt: projected.execution_receipt,
+      ...(nativeState ? { native_connector_pilot: nativeState } : {}),
+      ...accountTimelineMetadata(run),
       source_gap_codes: projected.source_gap_codes || [], source_read_restarted: false,
       instruction: 'Copy the complete first text block verbatim into the final answer, including its opening note, headings, capitalization, punctuation and next-action wording. Do not polish, shorten, restyle or append another chart offer or selection request. Preserve all sections, tables, candidate rows and image Markdown; do not print this metadata. Only the existing recent-call Summary and Next steps cells may be paraphrased from the same cached notes. An available or prepared chart is not proof of CSM-visible delivery.',
     });

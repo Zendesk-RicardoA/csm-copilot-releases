@@ -11,9 +11,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const fixtureLoader = new URL("./fixtures/preinstall-synthetic-loader.mjs", import.meta.url);
 
-function startInventedServer(t, { bookMode = "ready" } = {}) {
+function startInventedServer(t, { bookMode = "ready", outreachMode = "cta", snowflakeStartup = "" } = {}) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "csm-preinstall-invented-"));
   const namespace = `csm-preinstall-${randomBytes(6).toString("hex")}`;
+  const snowflakeTrace = path.join(tempDir, "snowflake-startup.log");
   const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, "config", "approved-version-manifest.json"), "utf8"));
   // This simulation never edits the candidate manifest and cannot reach a live source.
   // Give only this disposable, synthetic fixture a one-minute test lifetime.
@@ -28,8 +29,10 @@ function startInventedServer(t, { bookMode = "ready" } = {}) {
   fs.writeFileSync(manifestPath, JSON.stringify(manifest), { mode: 0o600 });
   fs.writeFileSync(runtimePath, JSON.stringify({
     mode: "limited_beta", renderer_mode: "manual_bound_script",
-    identity: { state: "connected", verified: true, provider: "invented_company_sso", subject: "invented-preinstall-tester" },
-    snowflake: { state: "connected", read_only_verified: true },
+    identity: snowflakeStartup ? { state: "not_connected", verified: false }
+      : { state: "connected", verified: true, provider: "invented_company_sso", subject: "invented-preinstall-tester" },
+    snowflake: snowflakeStartup ? { state: "not_connected", read_only_verified: false }
+      : { state: "connected", read_only_verified: true },
     organizational_controls: {
       company_identity: true, read_only_zdp: true, transcript_secondary_processing: true,
       private_draft_google_scope: true, approved_renderer_execution: true,
@@ -50,6 +53,9 @@ function startInventedServer(t, { bookMode = "ready" } = {}) {
       CSM_COPILOT_BETA_DISABLE_OWNER_ASSISTED: "true",
       CSM_COPILOT_SNOWFLAKE_PYTHON: "/not-a-real-snowflake-python",
       CSM_SYNTHETIC_BOOK_MODE: bookMode,
+      CSM_SYNTHETIC_OUTREACH_MODE: outreachMode,
+      CSM_SYNTHETIC_SNOWFLAKE_STARTUP: snowflakeStartup,
+      CSM_SYNTHETIC_SNOWFLAKE_TRACE: snowflakeTrace,
     },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -87,7 +93,7 @@ function startInventedServer(t, { bookMode = "ready" } = {}) {
     assert.ok(response.result?.content?.[0]?.text, `${name} had no result: ${JSON.stringify(response)}`);
     return { ...JSON.parse(response.result.content[0].text), isError: response.result.isError === true };
   }
-  return { tempDir, send, call };
+  return { tempDir, send, call, snowflakeTrace };
 }
 
 async function finishBookRead(server, started) {
@@ -136,6 +142,119 @@ test("invented packaged Book of Business retries only a timed-out first statemen
   const failed = await finishBookRead(gap, await gap.call("beta_start_book_of_business_summary", { dimensions: ["crm_region"] }));
   assert.equal(failed.status, "failed");
   assert.equal(failed.code, "BOOK_OF_BUSINESS_SCOPE_UNAVAILABLE");
+});
+
+test("task startup runs configured Snowflake browser verification once and returns fresh readiness", { timeout: 20_000 }, async (t) => {
+  const server = startInventedServer(t, { snowflakeStartup: "configured" });
+  await server.send("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
+  const passive = await server.call("beta_setup_status", { workflow: "outreach" });
+  assert.equal(passive.status, "setup_required");
+  assert.equal(fs.existsSync(server.snowflakeTrace), false);
+
+  const startup = { workflow: "outreach", connect_snowflake_if_needed: true };
+  const verified = await server.call("beta_setup_status", startup);
+  assert.equal(verified.connection_setup.state, "ready", JSON.stringify(verified));
+  assert.equal(verified.workflow_readiness.can_start, true);
+  assert.equal(fs.readFileSync(server.snowflakeTrace, "utf8"), "connection test\nidentity probe\n");
+
+  const repeated = await server.call("beta_setup_status", startup);
+  assert.equal(repeated.workflow_readiness.can_start, true);
+  assert.equal(fs.readFileSync(server.snowflakeTrace, "utf8"), "connection test\nidentity probe\n");
+  const started = await server.call("beta_create_authorized_journey_a_case", { language: "en" });
+  assert.ok(started.case_id);
+});
+
+test("task startup leaves missing profiles and unapproved Snowflake roles at their own setup steps", { timeout: 20_000 }, async (t) => {
+  const startup = { workflow: "outreach", connect_snowflake_if_needed: true };
+  const missing = startInventedServer(t, { snowflakeStartup: "missing_profile" });
+  const noProfile = await missing.call("beta_setup_status", startup);
+  assert.equal(noProfile.next_action.code, "CONFIGURE_SNOWFLAKE_ZDP");
+  assert.equal(noProfile.workflow_readiness.can_start, false);
+  assert.equal(fs.existsSync(missing.snowflakeTrace), false);
+
+  const denied = startInventedServer(t, { snowflakeStartup: "wrong_role" });
+  const wrongRole = await denied.call("beta_setup_status", startup);
+  assert.equal(wrongRole.next_action.code, "VERIFY_READ_ONLY_ZDP_ACCESS");
+  assert.equal(wrongRole.workflow_readiness.can_start, false);
+  await denied.call("beta_setup_status", startup);
+  assert.equal(fs.readFileSync(denied.snowflakeTrace, "utf8"), "connection test\nidentity probe\n");
+});
+
+test("outreach startup uses verified Snowflake access and accepts native profile results on wizard resume", { timeout: 20_000 }, async (t) => {
+  const server = startInventedServer(t);
+  await server.send("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
+  const setup = await server.call("beta_setup_status", { workflow: "outreach" });
+  assert.equal(setup.connection_setup.state, "ready");
+  assert.equal(setup.workflow_readiness.state, "available_unverified");
+  assert.equal(setup.workflow_readiness.can_start, true);
+  assert.equal(setup.setup_capabilities.gmail_draft, "check_at_draft");
+  const connection = await server.call("beta_connection_status", { workflow: "outreach" });
+  assert.equal(connection.snowflake_zdp.state, "connected");
+  assert.equal(connection.snowflake_zdp.read_only_verified, true);
+
+  const wizard = await server.call("beta_start_setup_wizard", { workflow: "outreach" });
+  assert.equal(wizard.status, "ready");
+  assert.equal(wizard.next_action, null);
+  const row = (result, id) => result.dependency_checklist.rows.find(item => item.dependency_id === id);
+  assert.equal(row(wizard, "snowflake").state, "ready");
+  assert.equal(row(wizard, "snowflake").connection_checked, true);
+  for (const id of ["gmail", "drive"]) {
+    assert.equal(row(wizard, id).required, false);
+    assert.equal(row(wizard, id).state, "optional");
+    assert.equal(row(wizard, id).observed_state, "check_required");
+    assert.equal(row(wizard, id).next_action.kind, "host_inventory");
+  }
+  const verified = dependency_id => ({ dependency_id, tools_available: true, connection_state: "verified", evidence_source: "native_probe" });
+  const gmail = await server.call("beta_resume_setup_wizard", { workflow: "outreach", observations: [verified("gmail")] });
+  assert.equal(gmail.wizard_ref, wizard.wizard_ref);
+  assert.equal(row(gmail, "gmail").state, "ready");
+  const both = await server.call("beta_setup_wizard_status", { workflow: "outreach", observations: [
+    { dependency_id: "gmail", installed: true, evidence_source: "host_inventory" },
+    verified("drive"),
+  ] });
+  assert.equal(row(both, "gmail").state, "ready");
+  assert.equal(row(both, "drive").state, "ready");
+  const expired = await server.call("beta_get_dependency_checklist", { workflow: "all", observations: [
+    { ...verified("gmail"), connection_state: "sign_in_needed" },
+  ] });
+  assert.equal(expired.rows.find(item => item.dependency_id === "gmail").state, "sign_in_needed");
+  assert.equal(expired.rows.find(item => item.dependency_id === "drive").state, "ready");
+  assert.equal(expired.customer_data_read, false);
+  assert.equal(expired.source_permissions_granted, false);
+});
+
+test("named outreach starts bounded in-book contact research with no CTA or Google setup", { timeout: 20_000 }, async (t) => {
+  const server = startInventedServer(t, { outreachMode: "named" });
+  await server.send("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
+  const setup = await server.call("beta_setup_status", { workflow: "outreach" });
+  assert.equal(setup.workflow_readiness.can_start, true);
+  const route = await server.call("beta_route_workflow", { intent: "outreach" });
+  assert.equal(route.first_tool, "beta_create_authorized_journey_a_case");
+  assert.match(route.next_action, /beta_register_selected_account with account_name/);
+  const { case_id } = await server.call(route.first_tool, { language: "en" });
+
+  const select = account_name => server.call("beta_register_selected_account", { case_id, account_name });
+  const missing = await select("Invented Missing");
+  assert.equal(missing.status, "account_not_found");
+  const ambiguous = await select("Invented Ambiguous");
+  assert.equal(ambiguous.status, "account_selection_required");
+  assert.equal(ambiguous.accounts.length, 2);
+  assert.equal(ambiguous.continuation_request, undefined);
+  assert.doesNotMatch(JSON.stringify(ambiguous), /00100000000000[01]AAA/);
+  const timedOut = await select("Invented Slow");
+  assert.equal(timedOut.code, "OUTREACH_ACCOUNT_LOOKUP_TIMEOUT");
+
+  const selection = await select("Invented Orchard");
+  assert.equal(selection.status, "selected");
+  assert.equal(selection.account_display_name, "Invented Orchard");
+  assert.doesNotMatch(JSON.stringify(selection), /001000000000000AAA/);
+  const request = selection.continuation_request;
+  const anotherCase = await server.call(route.first_tool, { language: "en" });
+  const wrongCase = await server.call(request.tool, { ...request.arguments, case_id: anotherCase.case_id });
+  assert.equal(wrongCase.code, "ACCOUNT_SELECTION_CASE_MISMATCH");
+  const contacts = await server.call(request.tool, request.arguments);
+  assert.equal(contacts.status, "contact_shortlist_ready", JSON.stringify(contacts));
+  assert.equal(contacts.recommended_contacts[0].display_name, "Invented Support Contact");
 });
 
 test("invented packaged outreach tools preserve the shortlist, metrics, source gaps, and review gates", { timeout: 20_000 }, async (t) => {

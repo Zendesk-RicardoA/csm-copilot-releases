@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "channel": "candidate",
+  "channel": "stable",
   "package_name": "isma",
-  "package_version": "0.3.7-isma.live.codex.20261218153116",
-  "package_sha256": "75b62fd4c91904432fbda630a3666a460fdf8bc5c481001dc180198830b80c66",
+  "package_version": "0.3.16-isma.live.codex.20261229124800",
+  "package_sha256": "483593bcd45c0e6ca64c4135322d1b331e6f6869940b490f990d6e4b9352bf36",
   "components": {
     "schema_version": "1.0",
     "renderer_baseline": "recovery-v3",
@@ -36,10 +36,10 @@
       }
     }
   },
-  "approval_status": "authorized_live_acceptance",
+  "approval_status": "approved_to_share",
   "private_setup_in_git": false,
   "plugin_rebuilt": false,
-  "setup_release_tag": "isma-setup-v0.3.7-isma.live.codex.20261218153116",
+  "setup_release_tag": "isma-setup-v0.3.16-isma.live.codex.20261229124800",
   "setup_release_asset": "private-setup.json",
   "repository_visibility": "public",
   "github_account_required": false

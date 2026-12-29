@@ -10,7 +10,7 @@ test('a saved Gmail signature needs no separate local profile before an outreach
     packageResult: { package_version: '0.0.0-test', renderer_baseline: 'recovery-v3' },
     workflow: 'outreach', signatureStatus: { state: 'not_configured' },
   });
-  assert.equal(result.capabilities.gmail_draft, 'ready');
+  assert.equal(result.capabilities.gmail_draft, 'check_at_draft');
   assert.equal(result.signature_handling.mode, 'gmail_native');
   assert.equal(result.signature_handling.local_profile_required, false);
 });

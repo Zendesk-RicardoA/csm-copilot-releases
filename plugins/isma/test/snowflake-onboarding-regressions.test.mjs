@@ -170,6 +170,7 @@ test('native setup controls are registered and cannot authenticate or mutate in 
     ['tools/call', {name: 'beta_configure_snowflake_zdp', arguments: {local_configuration_authorized: false}}],
     ['tools/call', {name: 'beta_configure_snowflake_zdp', arguments: {local_configuration_authorized: true}}],
     ['tools/call', {name: 'beta_connect_snowflake_zdp', arguments: {}}],
+    ['tools/call', {name: 'beta_setup_status', arguments: {workflow: 'outreach', connect_snowflake_if_needed: true}}],
   ].map(([method, params], index) => ({jsonrpc: '2.0', id: index + 1, method, params}));
   const result = spawnSync(process.execPath, [path.join(root, 'mcp/server.mjs')], {cwd: root, encoding: 'utf8', timeout: 10000,
     input: requests.map(value => JSON.stringify(value)).join('\n') + '\n',
@@ -187,5 +188,8 @@ test('native setup controls are registered and cannot authenticate or mutate in 
   assert.equal(content(3).code, 'SNOWFLAKE_LOCAL_SETUP_APPROVAL_REQUIRED');
   assert.equal(content(4).code, 'SNOWFLAKE_LOCAL_SETUP_NOT_APPROVED');
   assert.equal(content(5).code, 'SNOWFLAKE_LOCAL_SETUP_NOT_APPROVED');
+  assert.equal(content(6).status, 'approval_required');
+  assert.equal(content(6).workflow_readiness.can_start, false);
+  assert.equal(content(6).snowflake_prerequisites, undefined);
   assert.equal(fs.existsSync(path.join(options.home, '.snowflake')), false);
 });

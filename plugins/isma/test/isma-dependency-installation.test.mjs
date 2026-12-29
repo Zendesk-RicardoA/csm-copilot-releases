@@ -30,8 +30,12 @@ test('the checklist distinguishes installation, source sign-in, blocked and opti
     { dependency_id: 'drive', installed: false, tools_available: false, connection_state: 'blocked', evidence_source: 'host_inventory' },
   ] });
   assert.equal(result.rows.find(row => row.dependency_id === 'snowflake').state, 'installed_not_checked');
-  assert.equal(result.rows.find(row => row.dependency_id === 'gmail').state, 'sign_in_needed');
-  assert.equal(result.rows.find(row => row.dependency_id === 'drive').state, 'blocked');
+  const gmail = result.rows.find(row => row.dependency_id === 'gmail');
+  const drive = result.rows.find(row => row.dependency_id === 'drive');
+  assert.equal(gmail.state, 'optional');
+  assert.equal(gmail.observed_state, 'sign_in_needed');
+  assert.equal(drive.state, 'optional');
+  assert.equal(drive.observed_state, 'blocked');
   assert.equal(result.rows.find(row => row.dependency_id === 'cerebro').state, 'not_needed');
   assert.equal(result.source_permissions_granted, false); assert.equal(result.customer_data_read, false);
   assert.equal(result.ready_for_workflow, false);

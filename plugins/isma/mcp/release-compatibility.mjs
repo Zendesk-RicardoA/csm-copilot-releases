@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {createRequire} from 'node:module';
 import { BetaError } from './core.mjs';
 import { WORKFLOW_CATALOG } from './workflow-catalog.mjs';
+import { acceptsAppFoundryReviews, acceptsLiveWorkflow, appFoundryBundleFingerprint } from './app-foundry-release-acceptance.mjs';
 
 const Native = createRequire(import.meta.url)('./approved-native-contract.js');
 
@@ -57,17 +58,21 @@ export function assertInstallableReleaseDescriptor(descriptor) {
     || ['source_fingerprint','runtime_fingerprint','renderer_fingerprint'].some(key=>!/^[a-f0-9]{64}$/.test(proof[key] || '') || acceptance[key]!==proof[key])
     || acceptance.package_sha256!==descriptor.package_sha256 || !same(acceptance.components,descriptor.components)
     || !same(acceptance.dependency_fingerprints,descriptor.dependency_fingerprints)) throw new Error('Complete exact-artifact technical verification is required before installation.');
+  const appFoundryBundle = appFoundryBundleFingerprint(descriptor.artifact_files);
+  if ((descriptor.app_foundry_bundle_sha256 ?? null) !== appFoundryBundle) throw new Error('The frozen App Foundry implementation binding changed.');
   if(descriptor.status==='approved_to_share') {
     const acceptance=descriptor.acceptance || {}, workflows=['daily_focus','book_analysis','outreach','renewal_preparation','meeting_prep'];
-    if(acceptance.approved_to_share!==true || acceptance.non_owner_installation!=='passed' || acceptance.chart_visibility!=='csm_confirmed_visible'
-      || workflows.some(workflow=>acceptance.live_workflows?.[workflow]!=='passed')
+    const deckBindingsAccepted = appFoundryBundle ? acceptsAppFoundryReviews(descriptor, appFoundryBundle) :
+      same(acceptance.approved_master_bindings,descriptor.approved_master_bindings)
+      && ['meeting_prep','renewal_preparation'].every(workflow=>/^[a-f0-9]{64}$/.test(descriptor.approved_master_bindings?.[workflow] || ''))
+      && acceptance.approved_master_binding_fingerprint===descriptor.approved_master_binding_fingerprint
+      && crypto.createHash('sha256').update(Native.canonicalSourceJson(descriptor.approved_master_bindings)).digest('hex')===descriptor.approved_master_binding_fingerprint;
+    if(acceptance.approved_to_share!==true || acceptance.chart_visibility!=='csm_confirmed_visible'
+      || workflows.some(workflow=>!acceptsLiveWorkflow(descriptor, workflow, appFoundryBundle))
       || ['renewal_preparation','meeting_prep'].some(workflow=>acceptance.rendered_decks?.[workflow]!=='human_approved')
       || acceptance.protected_expectations_review!=='human_approved' || !/^[a-f0-9]{64}$/.test(descriptor.protected_regressions_sha256 || '')
       || acceptance.protected_regressions_sha256!==descriptor.protected_regressions_sha256
-      || !same(acceptance.approved_master_bindings,descriptor.approved_master_bindings)
-      || ['meeting_prep','renewal_preparation'].some(workflow=>!/^[a-f0-9]{64}$/.test(descriptor.approved_master_bindings?.[workflow] || ''))
-      || acceptance.approved_master_binding_fingerprint!==descriptor.approved_master_binding_fingerprint
-      || crypto.createHash('sha256').update(Native.canonicalSourceJson(descriptor.approved_master_bindings)).digest('hex')!==descriptor.approved_master_binding_fingerprint) throw new Error('The release lacks complete, exact-artifact human acceptance.');
+      || !deckBindingsAccepted) throw new Error('The release lacks complete, exact-artifact human acceptance.');
   }
   if(!/^[a-f0-9]{64}$/.test(descriptor.package_sha256 || '')) throw new Error('A frozen package digest is required.');
   return descriptor;

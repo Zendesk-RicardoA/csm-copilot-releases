@@ -127,11 +127,12 @@
     "outreach": {
       "runtime_name": "outreach",
       "successful_ending": "One separately reviewed and explicitly authorized unsent Gmail draft per selected contact, reusing shared account evidence and guide; every email has its own receipt and no send operation.",
-      "safe_stop": "A missing source or approval is a visible incomplete result, never a successful draft.",
+      "safe_stop": "For a chat draft, show the requested copy from available facts. Require verified recipients and approvals before saving a Gmail draft.",
       "source_boundaries": [
-        "Fresh governed owned CTA queue",
+        "Owned queue for personal priorities. For a named request use one verified account and any explicitly selected open task.",
         "Contact priority from snapshot sales-touch dates, independent of email availability",
         "Same-account and exact-contact Salesforce identity lookup through the existing governed Snowflake session",
+        "Chat drafts use available evidence and the CSM’s supplied addressee",
         "Host Gmail draft only; never send"
       ],
       "approval_gates": [
@@ -156,6 +157,7 @@
       "steps": [
         {
           "step": "cta_queue",
+          "when": "Only for personal prioritization or a queue selection. A direct named account does not require this step.",
           "tools": [
             "beta_read_owned_cta_queue"
           ],
@@ -164,6 +166,8 @@
         {
           "step": "account_research",
           "tools": [
+            "beta_create_authorized_journey_a_case",
+            "beta_register_selected_account",
             "beta_run_journey_a_contact_evidence",
             "beta_continue_journey_a_contact_evidence"
           ]
@@ -221,6 +225,7 @@
       "invented_test": "preinstall-packaged-workflows-invented.test.mjs",
       "dependencies": [
         "plugins/csm-copilot-beta/mcp/journey-a-cta-queue.mjs",
+        "plugins/csm-copilot-beta/mcp/account-work-request.mjs",
         "plugins/csm-copilot-beta/mcp/journey-a-contact-evidence.mjs",
         "plugins/csm-copilot-beta/mcp/product-analytics-sources.mjs",
         "plugins/csm-copilot-beta/mcp/account-evidence-read-plan.mjs",
@@ -237,7 +242,8 @@
       "runtime_name": "renewal_conversation_brief",
       "successful_ending": "A private three-slide renewal draft with a receipt and case completion, after review and separate draft authorization; rendered quality still requires human review.",
       "source_boundaries": [
-        "Fresh governed renewal CTA and same-account AccountIntelligenceCoreV1 evidence",
+        "Suggest only for a verified open renewal CTA, regardless of timing. On explicit request use one verified account with or without a task.",
+        "Same-account AccountIntelligenceCoreV1 evidence. Flag work outside the book without changing its membership or the signed-in role.",
         "Approved private native renewal template only"
       ],
       "approval_gates": [
@@ -259,6 +265,7 @@
       "steps": [
         {
           "step": "cta_queue",
+          "when": "Only for personal prioritization or a queue selection. A direct named account does not require this step.",
           "tools": [
             "beta_read_owned_cta_queue"
           ],
@@ -296,6 +303,7 @@
       "invented_stage": "workflow_renewal",
       "invented_test": "renewal-mcp-invented.test.mjs",
       "dependencies": [
+        "plugins/csm-copilot-beta/mcp/account-work-request.mjs",
         "plugins/csm-copilot-beta/mcp/renewal-conversation-brief.mjs",
         "plugins/csm-copilot-beta/mcp/renewal-preparation-delivery.mjs",
         "plugins/csm-copilot-beta/mcp/product-analytics-sources.mjs",
@@ -407,6 +415,7 @@
         {
           "step": "review_and_private_draft",
           "tools": [
+            "beta_get_meeting_prep_evidence_review",
             "beta_bind_recommendation_review_package",
             "beta_reopen_meeting_prep_recommendation_review",
             "beta_prepare_meeting_prep_draft_review",
@@ -422,6 +431,7 @@
         "plugins/csm-copilot-beta/mcp/meeting-prep-native-preflight.mjs",
         "plugins/csm-copilot-beta/mcp/meeting-prep-draft-review.mjs",
         "plugins/csm-copilot-beta/mcp/release-compatibility.mjs",
+        "plugins/csm-copilot-beta/mcp/account-work-request.mjs",
         "plugins/csm-copilot-beta/mcp/meeting-prep-account-brief.mjs",
         "plugins/csm-copilot-beta/mcp/product-analytics-sources.mjs",
         "plugins/csm-copilot-beta/mcp/meeting-prep-selected-call-evidence.mjs",

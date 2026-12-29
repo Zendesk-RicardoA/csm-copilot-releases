@@ -255,7 +255,7 @@ function briefDisplayFocus(brief, focus) {
       evidence_changed: false, approvals_changed: false } };
 }
 
-export function buildAccountIntelligenceDisplay(brief, { callContext = null, displayFocus = null, displayDetails = null } = {}) {
+export function buildAccountIntelligenceDisplay(brief, { scopeWarning = null, callContext = null, displayFocus = null, displayDetails = null } = {}) {
   if (brief?.contract !== "AccountIntelligenceCoreV1") throw new BetaError("ACCOUNT_BRIEF_CONTRACT_INVALID", "The shared account brief could not be verified.");
   const focus = briefDisplayFocus(brief, displayFocus);
   if (displayDetails != null && (!Array.isArray(displayDetails) || !displayDetails.length
@@ -295,7 +295,35 @@ export function buildAccountIntelligenceDisplay(brief, { callContext = null, dis
     if (ACCOUNT_INTELLIGENCE_CORE_SECTIONS.includes(table.id) && brief.sections?.[table.id]) return businessSectionDisplay(brief, table.id);
     return `### ${table.title}\n\n${renderTable(["Field", "Value", "Source state"], table.rows.map((row) => [row.path, row.value, STATE_TEXT[row.state] || label(row.state)]))}`;
   });
-  sections[0] = `${completeness.read_summary}\n\n${sections[0]}`;
+  const task = brief.sections?.cta_context?.facts?.selected_cta;
+  const opening = [completeness.read_summary, scopeWarning];
+  if (task?.title) {
+    const title = String(task.title).replace(/[\r\n]+/g, ' ').replace(/([\\\x60*_[\]<>|])/g, '\\$1');
+    opening.push("**CTA focus** — " + title + " · " + (task.status || "Status unavailable") +
+      (task.due_at ? " · Outcome due " + String(task.due_at).slice(0, 10) : " · Outcome date unavailable"));
+    if (task.ownership_note) opening.push(task.ownership_note);
+    if (/\badoption\b/i.test(task.title)) {
+      const flags = brief.sections?.product_footprint?.facts?.observed_use_ladders || {};
+      const products = [
+        [/\bguide\b/i, "Guide", "guide"], [/\bsuite\b/i, "Suite", "zendesk_suite"],
+        [/\bcopilot\b/i, "Copilot (paid snapshot)", "copilot_paid"],
+        [/\bcopilot\b/i, "Copilot (unpaid snapshot)", "copilot_unpaid"],
+        [/\bai agents?\b/i, "AI agents (paid snapshot)", "ai_agents_paid"],
+        [/\bai agents?\b/i, "AI agents (unpaid snapshot)", "ai_agents_unpaid"],
+      ];
+      const adoption = products.filter(([pattern]) => pattern.test(task.title)).map(([,name,key]) => {
+        const {activated, adopted} = flags[key] || {};
+        const state = adopted === true ? "meets the adoption threshold"
+          : adopted === false ? "below the adoption threshold" : "adoption data unavailable";
+        const activation = activated === true ? "turned on" : activated === false ? "not turned on" : null;
+        return name + " — " + [activation, state].filter(Boolean).join(", ");
+      });
+      if (adoption.length) opening.push(adoption.join(". ") + ". These snapshots do not confirm entitlement.");
+      opening.push("Confirm which teams use the feature today and what would help them use it more often.");
+    }
+    else if (/\bassessment\b/i.test(task.title)) opening.push("Compare the current setup with the assessment criteria and flag missing evidence.");
+  }
+  sections[0] = [...opening, sections[0]].filter(Boolean).join("\n\n");
   const visibleSections = tables.map((table, index) => ({ id: table.id, markdown: sections[index] })).filter(section => section.markdown);
   const markdown = visibleSections.map(section => section.markdown).join("\n\n");
   const tableLines = markdown.split("\n").filter((line) => line.startsWith("|"));
@@ -342,6 +370,7 @@ const FIELD_NAMES = {
   hq_state: "Headquarters state", hq_country: "Headquarters country", active_agents: "Active agents",
   instance_count: "Zendesk instances", sla_active: "Service-level agreements active", seat_allocation: "Seat allocation",
   historical_sla_policies: "Historical SLA policies",
+  due_at: "Outcome due", account_ownership: "Account ownership",
   custom_role_instance_count: "Instances using custom roles", basic_rule_types_adopted: "Rule types in use",
   sso_enabled_instance_count: "Instances with single sign-on", guide_external_connector_instance_count: "Instances with knowledge connectors",
   marketplace_app_names: "Marketplace apps", active_webhook_count: "Active webhooks",

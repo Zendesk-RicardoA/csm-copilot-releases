@@ -1,7 +1,9 @@
-# ISMA startup compatibility update
+# ISMA 0.3.16
 
-Package **0.3.7-isma.live.codex.20261218153116**.
+Package **0.3.16-isma.live.codex.20261229124800**.
 
-This candidate fixes the discovery response used when Codex loads the ISMA setup tools. It is based on the previous public 0.3.7 release.
+- App Foundry uses the maintained company slides for Renewal Prep and Meeting Prep.
+- Renewal Prep reuses a verified account and gives a fresh account check time to finish.
+- The Renewal deck cover shows the current month and year. Peer comparison follows Progress.
 
-If an earlier public installation reports that ISMA is enabled but its setup tools are unavailable, open the [ISMA setup page](https://zendesk-ricardoa.github.io/csm-copilot-releases/#finish) and select **2. Resume or finish ISMA setup in Codex**. Review the update request, then select **Send**.
+To update an existing installation, open the [ISMA setup page](https://zendesk-ricardoa.github.io/csm-copilot-releases/#finish) and select **2. Resume or finish ISMA setup in Codex**.

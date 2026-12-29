@@ -29,7 +29,7 @@ test("outreach and renewal evidence do not require a deck while full meeting pre
   const outreach = evaluateCapabilityReadiness({ credentialState, packageResult, workflow: "outreach", signatureStatus: { state: "not_configured" } });
   assert.equal(outreach.status, "ready");
   assert.equal(outreach.capabilities.cta_queue, "ready");
-  assert.equal(outreach.capabilities.gmail_draft, "ready");
+  assert.equal(outreach.capabilities.gmail_draft, "check_at_draft");
   assert.equal(outreach.next_action, null);
   const renewal = evaluateCapabilityReadiness({ credentialState, packageResult, workflow: "renewal_conversation_brief" });
   assert.equal(renewal.status, "ready");
